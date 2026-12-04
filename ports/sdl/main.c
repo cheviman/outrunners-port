@@ -811,6 +811,7 @@ static void present(SDL_Rect source)
 	console_side_map_wanted(map_room_there);    /* (and between them the route map, from the game's next frame) */
 #endif
 	SDL_SetTextureScaleMode(texture, kind == 2 ? SDL_SCALEMODE_LINEAR : SDL_SCALEMODE_NEAREST);
+	SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);    /* (the bars black: draw_fps leaves its letters' yellow, issue 69) */
 	SDL_RenderClear(renderer);
 	if (kind == 1 || kind == 3)
 	{
