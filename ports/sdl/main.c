@@ -928,8 +928,14 @@ static const prompt key_prompts[] = {
 };
 
 static const prompt button_prompts[] = {
+#ifdef __SWITCH__
+	/* (a Switch's letters: B at the bottom, A at the right, Y at the left and X at the top, issue 68) */
+	{ SDL_GAMEPAD_BUTTON_SOUTH, 0, 5, 1 }, { SDL_GAMEPAD_BUTTON_EAST, 0, 4, 1 },
+	{ SDL_GAMEPAD_BUTTON_WEST, 0, 7, 1 }, { SDL_GAMEPAD_BUTTON_NORTH, 0, 6, 1 },
+#else
 	{ SDL_GAMEPAD_BUTTON_SOUTH, 0, 4, 1 }, { SDL_GAMEPAD_BUTTON_EAST, 0, 5, 1 },
 	{ SDL_GAMEPAD_BUTTON_WEST, 0, 6, 1 }, { SDL_GAMEPAD_BUTTON_NORTH, 0, 7, 1 },
+#endif
 	{ SDL_GAMEPAD_BUTTON_DPAD_UP, 1, 1, 1 }, { SDL_GAMEPAD_BUTTON_DPAD_RIGHT, 1, 2, 1 },
 	{ SDL_GAMEPAD_BUTTON_DPAD_DOWN, 1, 3, 1 }, { SDL_GAMEPAD_BUTTON_DPAD_LEFT, 1, 4, 1 },
 	{ SDL_GAMEPAD_BUTTON_BACK, 18, 4, 1 }, { SDL_GAMEPAD_BUTTON_START, 18, 5, 1 },
@@ -1392,6 +1398,16 @@ static void apply_window_settings(void)
 static uint32_t actions_held;
 static bool actions_taken;    /* a key or button just bound on CONTROLS: it is no action this frame */
 
+/* The menus' OK and back on a game controller: the button at the bottom and the one at the right, as an Xbox
+   controller's A and B; on a Switch its own A, at the right, and B, at the bottom (issue 68) */
+#ifdef __SWITCH__
+#define MENU_ACCEPT_BUTTON SDL_GAMEPAD_BUTTON_EAST
+#define MENU_BACK_BUTTON   SDL_GAMEPAD_BUTTON_SOUTH
+#else
+#define MENU_ACCEPT_BUTTON SDL_GAMEPAD_BUTTON_SOUTH
+#define MENU_BACK_BUTTON   SDL_GAMEPAD_BUTTON_EAST
+#endif
+
 static uint32_t read_actions(const bool *keys)
 {
 	uint32_t held = 0;
@@ -1438,9 +1454,9 @@ static uint32_t read_actions(const bool *keys)
 			held |= ACTION_BIT(ACTION_LEFT);
 		if (SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_DPAD_RIGHT) || stick_x > 16000)
 			held |= ACTION_BIT(ACTION_RIGHT);
-		if (SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_SOUTH))
+		if (SDL_GetGamepadButton(pad, MENU_ACCEPT_BUTTON))
 			held |= ACTION_BIT(ACTION_ACCEPT);
-		if (SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_EAST))
+		if (SDL_GetGamepadButton(pad, MENU_BACK_BUTTON))
 			held |= ACTION_BIT(ACTION_BACK);
 		if (SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_START))
 			held |= ACTION_BIT(ACTION_START) | PAUSE_BIT;

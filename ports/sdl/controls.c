@@ -73,12 +73,20 @@ static const SDL_GamepadButton default_buttons[CONTROLS][CONTROL_BUTTONS] = {
 #else
 /* Every player's game controller: the pad's left and right turn the wheel (as the stick does), the right
    trigger or A the gas and the left trigger or B the brake, the shoulders shift, Y the music, the pad's down
-   and up the songs */
+   and up the songs. A and B are an Xbox controller's, at the bottom and at the right; a Switch's own A is at the
+   right and its B at the bottom, so there they swap (issue 68), and its X (at the top) is the music */
+#ifdef __SWITCH__
+#define GAS_BUTTON   SDL_GAMEPAD_BUTTON_EAST
+#define BRAKE_BUTTON SDL_GAMEPAD_BUTTON_SOUTH
+#else
+#define GAS_BUTTON   SDL_GAMEPAD_BUTTON_SOUTH
+#define BRAKE_BUTTON SDL_GAMEPAD_BUTTON_EAST
+#endif
 static const SDL_GamepadButton default_buttons[CONTROLS][CONTROL_BUTTONS] = {
 	[CONTROL_STEER_LEFT] = ONE_BUTTON(SDL_GAMEPAD_BUTTON_DPAD_LEFT),
 	[CONTROL_STEER_RIGHT] = ONE_BUTTON(SDL_GAMEPAD_BUTTON_DPAD_RIGHT),
-	[CONTROL_GAS] = { CONTROL_RIGHT_TRIGGER, SDL_GAMEPAD_BUTTON_SOUTH, NO_BUTTON },
-	[CONTROL_BRAKE] = { CONTROL_LEFT_TRIGGER, SDL_GAMEPAD_BUTTON_EAST, NO_BUTTON },
+	[CONTROL_GAS] = { CONTROL_RIGHT_TRIGGER, GAS_BUTTON, NO_BUTTON },
+	[CONTROL_BRAKE] = { CONTROL_LEFT_TRIGGER, BRAKE_BUTTON, NO_BUTTON },
 	[CONTROL_SHIFT_UP] = ONE_BUTTON(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER),
 	[CONTROL_SHIFT_DOWN] = ONE_BUTTON(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER),
 	[CONTROL_MUSIC] = ONE_BUTTON(SDL_GAMEPAD_BUTTON_NORTH), [CONTROL_SONG_BACK] = ONE_BUTTON(SDL_GAMEPAD_BUTTON_DPAD_DOWN),
