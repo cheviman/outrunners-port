@@ -993,6 +993,9 @@ merged here; this repository adds console/, the ports and their documents.
   column); FULL (116,000 frames) and REVERSE (30,000) at 16:9 the same way, three changes and one changed;
   tests/console's eight at 4:3 identical to the build before (state, picture, sound); the arcade's 16
   scenarios identical; every Windows target and the Switch's game with no warnings. Not tried: the devices.
+- 1.4.4: the version (CMakeLists.txt; the examples of the packages' names), docs/releases/v1.4.4.md: issues 68,
+  69 and 71. The assets are 1.4.0's (the extraction's layout unchanged): the devices' games of 1.4.0 to 1.4.3 are
+  taken.
 
 ## To do
 
