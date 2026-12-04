@@ -849,15 +849,43 @@ static int view_turn(void)
    in the half still in sight. Those turns are the 320 columns' (the view is 160 at each side of the turn),
    so WIDE's sides showed the last two swaps half done (the clouds cut): here their page words wait until the
    turn is back the side's columns more, where the wider view is past the column too. The first cannot wait
-   (the turn reaches about 2A8): the columns a side shows of its column change as the game swaps it, to the
-   joining page's, which goes on from the other column as the old one did. (A route's change at a fork puts
-   no page word after its first: route_background_pages) */
+   for more turn (the turn reaches about 2A8, and a side shows that column at any turn). The joining page
+   there is the new background's sky, flat, and the old background's sky fades to it from the game's swap
+   (background_leaving_fades): a side showed the two cut at the column's edge, the old clouds too, as the
+   view stayed turned (issue 71: about two hundred frames, a strip of the side's width at the fork). Its page
+   word waits for the game's palette fades to be over, the two skies the same, and the joining page comes in
+   over the old one in a short fade (s32_video_fade_tilemap, as a route's change; the two the same in the
+   320 columns while the turn is past 2A0): its clouds end in a cut, which the game shows in its 320 columns
+   as the view comes back. Should the view come back first, it comes in at 2A6 on the way back
+   (WIDE_FIRST_SWAP_BACK), still past the game's 2A0, without the fade, which would show in the 320 columns
+   there. (A route's change at a fork puts no page word after its first: route_background_pages) */
+#define WIDE_FIRST_SWAP_BACK 0x2A6    /* (the turn comes back a few a frame: the 320 columns' 2A0 not passed) */
+
 static struct waiting_page_word
 {
 	uint32_t object;    /* the background whose page word waits (its address), or 0 */
 	uint32_t word;      /* the page word the game wrote */
 	int turn;           /* the turn it waits for: this at most */
+	int most;           /* the first swap's: the most the turn has been since (its way back), else -1 */
 } wide_page_words[2];   /* by screen */
+
+/* Whether the game's fades of the background the race leaves go on (background_leaving_fades: the screen's
+   start_palette_fade objects at their palettes; the road's go on longer) */
+static bool leaving_fades_on(void)
+{
+	static const uint32_t handlers[2] = { FUNCTION_palette_fade_prepare, FUNCTION_palette_fade_step };
+	const uint32_t fade_list = background_leaving_fades[current_object->race_background.background];
+	const uint32_t fades = fade_list != 0u ? PALETTE_FADE_LIST(fade_list)->length / 0xCu : 0u;
+
+	for (int handler = 0; handler < 2; handler++)
+		for (uint32_t object = console_find_object(handlers[handler], 0u); object;
+			object = console_find_object(handlers[handler], object))
+			for (uint32_t fade = 0; fade < fades; fade++)
+				if (OBJECT(object)->palette_fade.palette_offset
+					== PALETTE_FADE_ENTRY(fade_list + 4u + fade * 0xCu)->palette_offset)
+					return true;
+	return false;
+}
 
 /* 'starting': the background was being set up (a race's first frame); 'changing': it was in a change, its
    page word 'pages_before' then */
@@ -877,19 +905,35 @@ static void wide_background_pages(bool starting, bool changing, uint32_t pages_b
 	{
 		const uint32_t step = (written - background_page_words_ADDRESS) / 4u % 4u;
 
-		if (step >= 2u)
+		if (step >= 1u)
 		{
 			waiting->object = address_of(current_object);
 			waiting->word = page_word(pages);
-			waiting->turn = (step == 2u ? 0x160 : 0x60) - side;
+			waiting->turn = step == 1u ? WIDE_FIRST_SWAP_BACK : (step == 2u ? 0x160 : 0x60) - side;
+			waiting->most = step == 1u ? turn : -1;
 			set_page_word(pages, pages_before);
 		}
 	}
-	/* (at once where the change is over, or WIDE was turned off meanwhile) */
-	if (waiting->object != 0u && (turn <= waiting->turn || current_object->state != 2u || side == 0))
+	if (waiting->object != 0u)
 	{
-		set_page_word(pages, waiting->word);
-		waiting->object = 0u;
+		bool fade = false, release;
+
+		if (waiting->most < 0)
+			release = turn <= waiting->turn;
+		else
+		{
+			waiting->most = turn > waiting->most ? turn : waiting->most;
+			fade = !leaving_fades_on();
+			release = fade || (turn <= waiting->turn && turn < waiting->most);
+		}
+		/* (at once where the change is over, or WIDE was turned off meanwhile) */
+		if (release || current_object->state != 2u || side == 0)
+		{
+			if (fade)
+				s32_video_fade_tilemap(screen->index, screen->index, BACKGROUND_FADE_FRAMES);
+			set_page_word(pages, waiting->word);
+			waiting->object = 0u;
+		}
 	}
 }
 

@@ -971,6 +971,29 @@ merged here; this repository adds console/, the ports and their documents.
   65 and 67. The assets are 1.4.0's (the extraction's layout unchanged): the devices' games of 1.4.0 to 1.4.2 are
   taken.
 
+## Done (04-12-2026)
+
+- WIDE's background at a change, its first swap too (issue 71, two players: after the pre-stage, at the fork,
+  a rough cut at the edge of the background beyond 4:3). The game's first swap of a change (the turn past
+  2A0) puts the joining page in the column the 320 columns have just left; a side shows that column at any
+  turn (the turn reaches only about 2A8), so it waited for nothing (31-10). The joining page there is the new
+  background's sky, flat, and the old sky fades to it from the swap (background_leaving_fades): for about two
+  hundred frames, as the view stayed turned, a side showed a strip of flat sky cut against the old one's
+  gradient and clouds (FULL's within a stage too: a strip of flat green by the trees). Its page word now waits
+  for those fades to be over (leaving_fades_on: the screen's palette fades at their palettes; the road's go on
+  longer), the two skies then the same, and comes in over the old one in a short fade (s32_video_fade_tilemap,
+  24 frames, as a route's change), while the turn is still past 2A0, so the 320 columns are the same: the
+  joining page's clouds end in a cut, which the game itself shows in its 320 columns as the view comes back.
+  Should the view come back first, at 2A6 on the way back (WIDE_FIRST_SWAP_BACK), without the fade. Checked on
+  the console's headless game: ARCADE to Niagara (tests/console/arcade_niagara*.txt) at 16:9, its two changes
+  frame by frame before and after (the strip gone, the side's clouds fading out at 4430-4454); its middle 320
+  columns (--board-edges --middle-hashes) the same as 4:3's in every frame of 16,000 at 16:10, 16:9, 20:9 and
+  21:9 but the two the build before had and one more, 11473, 4 pixels at the edge of the horizon, where the
+  game swaps at a turn of exactly 2A0, its column then 2 pixels into the 320 (FULL's 73979 the same, one
+  column); FULL (116,000 frames) and REVERSE (30,000) at 16:9 the same way, three changes and one changed;
+  tests/console's eight at 4:3 identical to the build before (state, picture, sound); the arcade's 16
+  scenarios identical; every Windows target and the Switch's game with no warnings. Not tried: the devices.
+
 ## To do
 
 - 32:9 (issue 44): for one player it would need each stage's scenery drawn further out than the game places
