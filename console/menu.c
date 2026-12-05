@@ -2,9 +2,9 @@
  *    Name:        menu.c
  *    Description: the console's menus on the left seat's screen: PRESS START in the attract mode, the title's
  *                 menu, DELUXE, NETWORK with its rooms, and OPTIONS with its pages
- *    Version:     0.1.6
+ *    Version:     0.1.7
  *    Created:     29-10-2026
- *    Modified:    24-11-2026
+ *    Modified:    05-12-2026
  *    Author:      Sebastian Toyos
  *
  *    license:BSD-3-Clause
@@ -21,6 +21,7 @@
 #include "s32/video.h"
 
 #include <stdio.h>
+#include <string.h>
 
 #define SCREEN_WIDTH        320
 #define ITEM_COLOUR         0x0090u    /* the font's colours on the title: white, as the game's credits line */
@@ -101,10 +102,11 @@ enum { NETWORK_HOST, NETWORK_JOIN, NETWORK_NAME, NETWORK_PLAYERS, NETWORK_BACK }
 
 /* The lines a build shows of the title's menu and of OPTIONS: a computer's, all of them. A game device's
    (ORUNNERS_HANDHELD) has no VIDEO, its picture fixed (ports/sdl/main.c); nor CONTROLS where its controls are
-   fixed (the Switch's), but where they may need putting right (ORUNNERS_CONTROLS_PAGE: a handheld's own
-   buttons); nor 2 PLAYERS but where a second player has a controller of their own (ORUNNERS_TWO_PLAYERS: the
-   Switch's, side by side) or the port offers it (console_offer_two_players: a tablet's screen, the two facing
-   each other); nor EXIT where the system leaves games (ORUNNERS_SYSTEM_EXIT: the Switch's HOME) */
+   fixed (a phone's touch controls), but where they may need putting right (ORUNNERS_CONTROLS_PAGE: a handheld's
+   own buttons, the Switch's controllers: issue 72); nor 2 PLAYERS but where a second player has a controller of
+   their own (ORUNNERS_TWO_PLAYERS: the Switch's, side by side) or the port offers it (console_offer_two_players:
+   a tablet's screen, the two facing each other); nor EXIT where the system leaves games (ORUNNERS_SYSTEM_EXIT:
+   the Switch's HOME) */
 static int menu_lines[MENU_EXIT + 1];
 static int menu_line_count;
 #if !defined(ORUNNERS_HANDHELD) || defined(ORUNNERS_TWO_PLAYERS)
@@ -180,7 +182,7 @@ enum { STEERING_DEAD_ZONE, STEERING_SENSITIVITY,
 	STEERING_SET_UP,
 #endif
 	STEERING_INPUT_TEST, STEERING_BACK, STEERING_ITEMS };
-enum { INPUT_WHEEL, INPUT_GAS, INPUT_BRAKE, INPUT_BACK = INPUT_BRAKE + 2 };
+enum { INPUT_WHEEL, INPUT_GAS, INPUT_BRAKE, INPUT_BACK };    /* (BACK under a gap: line_at) */
 /* CONTROLS' lines: PLAYER, the controls, DEFAULTS, BACK */
 enum { CONTROLS_PLAYER, CONTROLS_FIRST, CONTROLS_DEFAULTS = CONTROLS_FIRST + CONTROLS, CONTROLS_BACK,
 	CONTROLS_LINES };
@@ -232,12 +234,18 @@ static void page_colours(bool network)
 	colours.title = network ? NETWORK_COLOUR : TITLE_COLOUR;
 }
 
+/* BACK, a page's way out: a line's gap above it, apart from the lines it goes back from (issue 73) */
+static bool is_back(const char *name)
+{
+	return strcmp(name, "BACK") == 0;
+}
+
 /* A page's line on its row: its name on the left, its value (if any) on the right, the chosen one in its
-   colour */
+   colour; BACK a row further down */
 static void line_at(int row, bool chosen, const char *name, const char *value)
 {
 	const uint16_t colour = chosen ? colours.chosen : colours.item;
-	const int y = PAGE_Y + 16 + row * PAGE_STEP;
+	const int y = PAGE_Y + 16 + (row + is_back(name)) * PAGE_STEP;
 
 	console_text(48, y, 1, colour, name);
 	if (value)
@@ -1005,7 +1013,7 @@ static void network_frame(uint32_t pressed)
 		line(index, network_items[network_lines[index]], shown);
 	}
 	if (problem)
-		centred(PAGE_Y + 16 + (network_line_count + 1) * PAGE_STEP, 1, colours.chosen, problem);
+		centred(PAGE_Y + 16 + (network_line_count + 2) * PAGE_STEP, 1, colours.chosen, problem);    /* (under BACK's gap) */
 	darken_page();
 }
 
@@ -1142,21 +1150,21 @@ static void room_frame(uint32_t pressed)
 }
 
 /* The title's menu and DELUXE: their lines centred under the logo, over a shadow (the items lines lists, or
-   all of them) */
+   all of them); DELUXE's BACK a line further down, as on the pages */
 static void list_frame(const char *const *items, const int *lines, int count)
 {
-	const int height = count * ITEM_STEP;
-	int widest = 0;
+	int widest = 0, row = 0;
 
-	for (int index = 0; index < count; index++)
+	for (int index = 0; index < count; index++, row++)
 	{
 		const char *const name = items[lines ? lines[index] : index];
 		const int width = console_text_width(name, 1);
 
 		widest = width > widest ? width : widest;
-		centred(MENU_Y + index * ITEM_STEP, 1, index == menu.choice ? CHOSEN_COLOUR : ITEM_COLOUR, name);
+		row += is_back(name);
+		centred(MENU_Y + row * ITEM_STEP, 1, index == menu.choice ? CHOSEN_COLOUR : ITEM_COLOUR, name);
 	}
-	console_shade((SCREEN_WIDTH - widest) / 2 - 24, MENU_Y - 8, widest + 48, height + 11);
+	console_shade((SCREEN_WIDTH - widest) / 2 - 24, MENU_Y - 8, widest + 48, row * ITEM_STEP + 11);
 }
 
 /* ---- the frame ---- */
@@ -1185,6 +1193,11 @@ static void draw_signature(void)
 void console_offer_two_players(bool offered)
 {
 	two_players_offered = offered;
+}
+
+bool console_menu_open(void)
+{
+	return menu.page != PAGE_NONE;
 }
 
 int console_menu_frame(uint32_t mode)

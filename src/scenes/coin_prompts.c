@@ -3,7 +3,7 @@
  *    Description: the prompts for coins and the ignition key, and the credits shown
  *    Version:     0.1.0
  *    Created:     12-10-2026
- *    Modified:    24-11-2026
+ *    Modified:    05-12-2026
  *    Author:      Sebastian Toyos
  *
  *    OutRunners (arcade, Sega System Multi 32): the game's V70 program decompiled into C by
@@ -108,7 +108,7 @@ void coin_prompt_update(void)
 
 /* The little car that drives across the prompt from right to left each round (coin_prompt starts it):
    one of the eight cars (car) at a quarter of its size, 14 a frame, ending at the left edge. */
-void coin_prompt_car_drive(void)
+void CONSOLE_ORIGINAL(coin_prompt_car_drive)(void)
 {
 	uint32_t animation = 0;
 	uint16_t x = 0;

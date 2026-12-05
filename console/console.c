@@ -2,9 +2,9 @@
  *    Name:        console.c
  *    Description: the console build's own versions of the game functions console/replaced.txt lists, and
  *                 what it tells the port
- *    Version:     0.1.5
+ *    Version:     0.1.6
  *    Created:     29-10-2026
- *    Modified:    24-11-2026
+ *    Modified:    05-12-2026
  *    Author:      Sebastian Toyos
  *
  *    license:BSD-3-Clause
@@ -88,6 +88,22 @@ void ignition_key_prompt_update(void)
 {
 	current_object->flags = 0u;
 	current_object->flags_high = 0u;
+}
+
+/* The little car that crosses the prompt (a quarter of a car's size, in front of the title's cars), with
+   PRESS START: none while a menu is open, ended at once as the prompt starts one every 30 frames; once the
+   menus close the next comes in from the right (issue 73). (Not drawn but driving on, it would come back with
+   its last frame's place in the ring of draw mode A's sprite places, which other cars have taken meanwhile:
+   its halfway copy from there) */
+void coin_prompt_car_drive(void)
+{
+	if (console_menu_open())
+	{
+		current_object->flags = 0u;
+		current_object->flags_high = 0u;
+		return;
+	}
+	original_coin_prompt_car_drive();
 }
 
 /* ---- the machine ---- */

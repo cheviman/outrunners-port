@@ -2,9 +2,9 @@
  *    Name:        main.c
  *    Description: the game in a window: SDL2 shows its screens, plays its sound, reads the controls and
  *                 keeps the pace, around the same game and board the headless runs check
- *    Version:     0.1.5
+ *    Version:     0.1.6
  *    Created:     21-10-2026
- *    Modified:    19-11-2026
+ *    Modified:    05-12-2026
  *    Author:      Sebastian Toyos
  *
  *    license:BSD-3-Clause
@@ -1470,18 +1470,20 @@ static uint32_t read_actions(const bool *keys)
 }
 
 /* The button, trigger or stick's way pressed on game controller 'which' for the control CONTROLS waits for, when it is
-   the shown player's */
+   the shown player's. With no controller of the shown player's plugged in, another's leaves the control as it was, as
+   Escape does: a Switch or a handheld has no keys, and PLAYER 2 with one controller would wait for ever (issue 72) */
 static void bind_button(SDL_JoystickID which, SDL_GamepadButton button)
 {
 	const int player = console_controls_player();
 
-	if (player < PLAYERS && controllers[player]
-		&& SDL_GetJoystickID(SDL_GetGamepadJoystick(controllers[player])) == which)
-	{
+	if (player >= PLAYERS)
+		return;
+	if (controllers[player] && SDL_GetJoystickID(SDL_GetGamepadJoystick(controllers[player])) == which)
 		controls_bind_button(player, console_controls_waiting(), button);
-		console_controls_bound();
-		actions_taken = true;
-	}
+	else if (controllers[player])
+		return;
+	console_controls_bound();
+	actions_taken = true;
 }
 #endif
 

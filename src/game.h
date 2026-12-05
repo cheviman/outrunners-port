@@ -3,7 +3,7 @@
  *    Description: prototypes of the game's functions and the addresses of the code it keeps in memory slots
  *    Version:     0.1.0
  *    Created:     12-10-2026
- *    Modified:    25-11-2026
+ *    Modified:    05-12-2026
  *    Author:      Sebastian Toyos
  *
  *    OutRunners (arcade, Sega System Multi 32): the game's V70 program decompiled into C by
@@ -703,6 +703,7 @@ void step_palette(void);
 /* scenes/coin_prompts.c: the prompts for coins and the ignition key, and the credits shown */
 void coin_prompt_update(void);
 void coin_prompt_car_drive(void);
+void CONSOLE_ORIGINAL(coin_prompt_car_drive)(void);
 void coin_prompt_message_update(void);
 void CONSOLE_ORIGINAL(coin_prompt_message_update)(void);
 struct object *coin_prompt_start_key_prompt(uint32_t piece_count, uint8_t first_piece);

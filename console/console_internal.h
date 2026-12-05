@@ -1,9 +1,9 @@
 /**
  *    Name:        console_internal.h
  *    Description: what the console build's files share among themselves
- *    Version:     0.1.1
+ *    Version:     0.1.2
  *    Created:     29-10-2026
- *    Modified:    24-11-2026
+ *    Modified:    05-12-2026
  *    Author:      Sebastian Toyos
  */
 #ifndef ORUNNERS_CONSOLE_INTERNAL_H
@@ -196,6 +196,9 @@ void console_network_problem_seen(void);
 
 /* The menus on the left seat's frame, before its game mode's code ('mode'): what it asks for (MENU_*) */
 int console_menu_frame(uint32_t mode);
+
+/* True while a menu is open over the title (PRESS START is not shown) */
+bool console_menu_open(void);
 
 /* The objects of the screen running: the first live one at or after 'from' whose handler is 'handler' (0:
    none); from 0 the first */
