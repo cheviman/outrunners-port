@@ -462,6 +462,7 @@ void goal_parade_dragon_update(void);
 void fork_branch_start_right(void);
 void fork_branch_start_left(void);
 void fork_branch_draw(void);
+void CONSOLE_ORIGINAL(fork_branch_draw)(void);
 void fork_branch_sprite(const struct sprite_size_step **p_sprite_image, uint32_t *p_attributes, uint32_t *p_height_word, uint32_t *p_screen_bit, uint32_t *p_palette);
 
 /* objects/traffic.c: the traffic: its cars, convoys, people and their hits */

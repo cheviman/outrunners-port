@@ -2,9 +2,9 @@
  *    Name:        console.c
  *    Description: the console build's own versions of the game functions console/replaced.txt lists, and
  *                 what it tells the port
- *    Version:     0.1.9
+ *    Version:     0.2.0
  *    Created:     29-10-2026
- *    Modified:    22-12-2026
+ *    Modified:    23-12-2026
  *    Author:      Sebastian Toyos
  *
  *    license:BSD-3-Clause
@@ -222,6 +222,57 @@ void route_map_landmark_update(void)
 		draw_object(0u);    /* (a frame the game leaves out: the same picture) */
 	}
 	sprites_see_through(first);
+}
+
+/* The branch of the road the car did not take, after a fork: a strip of sprites a row high, which the game puts in
+   its frame and leaves out of the one in between (video_sprite_none). It shows 30 times a second, the road alone the
+   other 30: a blink for as long as the car is there, which is seconds when it crashes at the fork. Here the frame in
+   between has it too, each row halfway from where the last frame had it, as the game has the road's lines
+   (road_surface_halfway_lines). */
+#define BRANCH_ROWS   128u      /* the strip's rows: y -112 to 1, by their low 7 bits */
+#define SPRITE_WIDTH  0x07FFu   /* a sprite's width in its fourth word, under the screen's bit and the bank's */
+
+struct branch_row
+{
+	uint16_t x, width;
+	uint16_t turn;    /* the strip's drawing it is of; 0 none */
+};
+
+void fork_branch_draw(void)
+{
+	static struct branch_row rows[2][2][BRANCH_ROWS];    /* a screen's: this drawing's and the last one's, by turns */
+	static uint16_t turns[2];
+	const uint32_t side = screen->index;
+	struct sprite_entry *sprite = host_of(screen)->sprite_list_last;
+	/* from this frame's row to the last one's; a row the last one had not takes its neighbour's */
+	int32_t back_x = 0, back_width = 0;
+
+	if (current_object->state == 0u)
+		memset(rows[side], 0, sizeof rows[side]);    /* (a new strip: no row of the one before is its last frame's) */
+	turns[side] = turns[side] == 0xFFFFu ? 1u : (uint16_t)(turns[side] + 1u);
+	original_fork_branch_draw();
+	while (sprite != host_of(screen)->sprite_list_last)
+	{
+		struct sprite_entry *const halfway = &(++sprite)[SPRITE_HALFWAY];
+		const uint32_t row = sprite->y & (BRANCH_ROWS - 1u);
+		const struct branch_row *const last = &rows[side][(turns[side] & 1u) ^ 1u][row];
+		struct branch_row *const now = &rows[side][turns[side] & 1u][row];
+
+		/* (a group's jump: its copy is written, and it is 0 while its layer has no other group) */
+		if (sprite->command == 0u || (sprite->command >> 14) != 0u)
+			continue;
+		now->x = sprite->x;
+		now->width = sprite->width & SPRITE_WIDTH;
+		now->turn = turns[side];
+		if (last->turn != 0u && (uint16_t)(last->turn + 1u) == turns[side])
+		{
+			back_x = (int16_t)last->x - (int16_t)now->x;
+			back_width = (int32_t)last->width - (int32_t)now->width;
+		}
+		*halfway = *sprite;
+		halfway->x = (uint16_t)((int16_t)now->x + (back_x >> 1));
+		halfway->width = (uint16_t)((sprite->width & ~SPRITE_WIDTH) | (uint32_t)((int32_t)now->width + (back_width >> 1)));
+	}
 }
 
 /* WIDE's sides as the game's edges read them (support.h's SCREEN_MORE_LEFT and SCREEN_MORE_RIGHT): where the

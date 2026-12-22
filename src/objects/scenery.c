@@ -1843,7 +1843,7 @@ void fork_branch_start_left(void)
    road's scale times direction, the pieces between segments filled in, into the screen's sprite list and
    its segment's depth list, until the strip leaves the screen. Ends once the view (race_copy
    window_segment) passes end_position. */
-void fork_branch_draw(void)
+void CONSOLE_ORIGINAL(fork_branch_draw)(void)
 {
 	uint16_t end_position = 0, position = 0, row_y = 0, segment_position = 0, start_position = 0, window_segment = 0;
 	uint32_t attributes = 0, branch_distance = 0, depth_layer = 0, height_word = 0, last_scale = 0, last_x = 0, last_y = 0, layer_head = 0, palette = 0, piece_scale = 0, piece_x = 0, piece_y = 0, row_span = 0, rows_done = 0, rows_left = 0, rows_to_fill = 0, screen_bit = 0, segment = 0;

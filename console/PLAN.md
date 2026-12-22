@@ -820,6 +820,11 @@ merged here; this repository adds console/, the ports and their documents.
   alone (stage 26), the state from 92,069 on (the sprite list's words); frames 95,001 and 95,002, two of the
   game's frames off: the lights there now, faint. The arcade build blinks as the cabinet does. Not seen: the
   route map's picture (in ARCADE's close-up route map), a screen.
+- The branch of the road the car did not take, after a fork, in every frame (Sebas, 22-12-2026: "it blinks
+  a lot after a crash, and goes on for long"): the game puts its strip of sprites in its own frame and clears it in the one
+  in between (fork_branch_draw, video_sprite_none), so it shows 30 times a second, and a car that crashes at the fork
+  stands there. fork_branch_draw in console/replaced.txt: the frame in between has the strip too, each row halfway from the
+  last frame's (the road's lines are, road_surface_halfway_lines). The state changes in the sprite list's copy alone.
 - OPTIONS > SOUND (issue 57, a player's: the DJ over the radio's songs, the engine and the tyres): VOLUME's line is
   SOUND's page, VOLUME (the whole sound), MUSIC (the YM3438 and the songs' samples, the drums and the
   instruments), EFFECTS (the engines, the tyres, the crashes, the scenery) and VOICE (the DJ and the other
