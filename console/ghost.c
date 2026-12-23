@@ -2,9 +2,9 @@
  *    Name:        ghost.c
  *    Description: & KNUCKLES > TIME ATTACK's ghost: the fastest run kept, a goal each, and raced again
  *                 beside the player as a see-through car
- *    Version:     0.1.0
+ *    Version:     0.1.1
  *    Created:     29-10-2026
- *    Modified:    24-11-2026
+ *    Modified:    23-12-2026
  *    Author:      Sebastian Toyos
  *
  *    license:BSD-3-Clause
@@ -18,7 +18,7 @@
  *    time with the race; it is not one of the race's players, so it neither collides, nor decides the route,
  *    nor has a place. Its objects run through a handler of the console's that runs theirs and marks the
  *    sprites they put in the list as a ghost (S32_SPRITE_GHOST: the video draws them half see-through). On a
- *    stage the ghost is not on (another route) it is not drawn.
+ *    stage the ghost is not on (another route) it is not drawn, nor once the race is over.
  */
 #include "console_internal.h"
 
@@ -331,11 +331,19 @@ void race_cars_start(void)
 	}
 }
 
-/* One of the ghost's objects: its own handler, then the sprites it put in the list marked as a ghost */
+/* One of the ghost's objects: its own handler, then the sprites it put in the list marked as a ghost. The race over
+   (screen flags bit 4), it leaves: the ending is the player's car's (a car with the player's number, as the ghost's
+   is, takes it on too: race_car_draw) */
 void ghost_object_update(void)
 {
 	const uint32_t first = SPRITE_LIST_LAST(screen) + 0x10u;
 
+	if ((screen->flags & 0x10u) != 0u)
+	{
+		current_object->flags = 0u;
+		current_object->flags_high = 0u;
+		return;
+	}
 	for (int index = 0; index < ghost.object_count; index++)
 		if (ghost.objects[index] == address_of(current_object))
 		{
