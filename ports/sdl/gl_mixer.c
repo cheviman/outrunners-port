@@ -764,9 +764,13 @@ bool gl_mixer_open(SDL_Renderer *renderer)
 		;
 	const char *const name = SDL_GetRendererName(renderer);
 	const bool es = name && strcmp(name, "opengles2") == 0;
+#ifdef ORUNNERS_PACE_TEST
 	/* (SLOW_PRODUCTS in the environment: the Switch's products, for --gpu-check on a computer) */
-	const char *const version = es ? es_version
-		: (SDL_getenv("SLOW_PRODUCTS") ? "#version 130\n#define SLOW_PRODUCTS\n" : "#version 130\n");
+	const char *const gl_version = SDL_getenv("SLOW_PRODUCTS") ? "#version 130\n#define SLOW_PRODUCTS\n" : "#version 130\n";
+#else
+	const char *const gl_version = "#version 130\n";
+#endif
+	const char *const version = es ? es_version : gl_version;
 	GLint program = 0, active = 0, most_size = 0, most_slices = 0;
 
 	if (gl.tried)

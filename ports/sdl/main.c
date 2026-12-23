@@ -1403,7 +1403,6 @@ static void last_frame(int screen, uint32_t *pixels, int *width)
 }
 #endif
 
-#ifndef ORUNNERS_SDL2_LAYER
 /* The GPU's mixer opened, and what else is drawn there; false where the GPU cannot */
 static bool open_gpu_mixer(void)
 {
@@ -1421,6 +1420,7 @@ static bool open_gpu_mixer(void)
 	return true;
 }
 
+#ifndef ORUNNERS_SDL2_LAYER
 /* The window's renderer: SDL 3's GL one where the frames' mixing and SMOOTH's and CRT's shaders can be (gl_mixer.c,
    gl_present.c), OpenGL's on Windows (SDL's first is Direct3D 11's) and OpenGL ES 3's on the Switch, Android and
    ARM's Linux (SDL's GLES renderer asks for OpenGL ES 2 unless asked for more; where there is no OpenGL ES 3, as on
