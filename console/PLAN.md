@@ -1315,9 +1315,23 @@ merged here; this repository adds console/, the ports and their documents.
   numbers is some 40 instructions there. So CRT asks less of each stage now than 2.0.4's SMOOTH, with which that
   player's Pi 4 held 60 on the same page; CRT's second texture read a pixel is the one thing it has more of. Checked
   with --gpu-check: 58,152 frames in eight runs (Niagara, BAD BOY, REVERSE, TIME ATTACK, 2 PLAYERS, the menus, and
-  OPTIONS' VIDEO), OpenGL and OpenGL ES, 0 differ; in 4:3, which --script leaves the window in whatever WIDE says. In WIDE, a
-  copy of main.c with console_set_sides called there too: 33,094 frames in six runs, 0 differ. Not tried: a Raspberry
-  Pi 4 (instructions, not milliseconds).
+  OPTIONS' VIDEO), OpenGL and OpenGL ES, 0 differ; in 4:3, which --script leaves the window in whatever WIDE says. In
+  WIDE, a copy of main.c with console_set_sides called there too: 33,094 frames in six runs, 0 differ. The player who
+  reported it tried that build on a Raspberry Pi 4: it works, and the issue is closed.
+- **CONTROLS' pictures on the Switch** (issue 88, 2.0.5): the page showed the controls' names alone. Its pictures,
+  input_prompts.bmp, were in every other device's package and not in the Switch's: neither its .nsp's pieces nor the
+  .nro's romfs had them (switch.cmake), and OutRunners NSP put the splash's picture alone beside the assets
+  (make_nsp.c's picture_names). Now both do. Checked: the Switch's build on Eden, the page with its pictures, the
+  Switch's letters among them; OutRunners NSP's .nsp with tools/check_nsp.py, every hash and both pictures. Not tried:
+  a Switch.
+- **Darker lines across a race with CRT on the Switch** (issue 89, 2.0.5): the Switch draws 1280x720, docked too (the
+  system makes it the TV's size), 3.2 lines a game row, where 2.0.5's scanline by its place between its row's edges
+  came out uneven: 16 rows of the picture up to 11% darker than those beside them, seen on a race's sky and road more
+  than on the title's detail; at 1080 lines, a computer's, 8. "CRT and CRT SOFT have even scanlines at any size"
+  (1932d4b) already mends it: 1.3% at the most, in four frames of ARCADE's race, and on a TV's 1080 lines a white
+  picture's dark lines are 184 to 198 of 255 (2.0.5's 140 to 194). Checked on Eden, a race with CRT: no row darker but
+  the scenery's own edges. Not tried: a Switch; that its player sees them in motion alone is not explained by this for
+  certain.
 - **A split second of something wrong from the results to the title** (issue 31, issue 25's last report): START on the
   ranking goes to the title at once, whose first step moves the background and sends its colours, while its fade from
   black takes its first step a frame or two later; till then the ranking was seen with the background in pieces and the

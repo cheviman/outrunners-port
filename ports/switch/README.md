@@ -122,8 +122,8 @@ As SegaSonic NSP makes SegaSonic's (its `crypto.c`, `formats.c`, `make_nsp.c`, `
 
 1. It takes the assets out of the ROM set with the computer's first run (`runtime/src/extract.c`), as the
    pack (`rom_pack.c`): the same `outrunners.assets` the computer's OutRunners writes, byte for byte.
-2. **The program NCA**: its ExeFS (`main`, `main.npdm`) and its RomFS, with `outrunners.assets`. The game
-   reads the pack from `romfs:/`.
+2. **The program NCA**: its ExeFS (`main`, `main.npdm`) and its RomFS, with `outrunners.assets` and
+   the pictures beside `main` (`chevimanports.bmp`, `input_prompts.bmp`). The game reads them from `romfs:/`.
 3. **The control NCA**: `control.nacp` and the icon, a copy for each of the 16 languages.
 4. **The meta NCA**: `Application_05005e6a4f520000.cnmt`, which lists the other two.
 5. The NCAs ciphered with the console's keys, each named by its SHA-256's first half; the `.nsp` is a PFS0

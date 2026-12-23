@@ -3,16 +3,16 @@ Name:        check_nsp.py
 Description: reads an .nsp the way the console does and checks every hash in it: the NCAs' headers
              deciphered with the console's keys, each section's hash table or IVFC levels, the content meta's
              hashes and sizes; and takes its files out to compare them with the ones they were made from
-Version:     0.1.1
+Version:     0.1.2
 Created:     30-10-2026
-Modified:    20-12-2026
+Modified:    23-12-2026
 Author:      Sebastian Toyos
 
 Usage: python tools/check_nsp.py NSP KEYS [--pieces FOLDER] [--assets FILE]
   NSP       the .nsp (OutRunners NSP's)
   KEYS      the console's keys (prod.keys: header_key, key_area_key_application_00); nothing of them is shown
   --pieces  the game's Switch build the .nsp was made from (main, main.npdm, control.nacp, icon.jpg,
-            chevimanports.bmp)
+            chevimanports.bmp, input_prompts.bmp)
   --assets  an assets pack made from the same ROM set (build/bin/outrunners.assets)
 
 A check of OutRunners NSP (ports/switch/nsp) by another implementation: AES from the cryptography package,
@@ -27,8 +27,8 @@ from pathlib import Path
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 
 # The pictures OutRunners NSP puts beside the assets in the RomFS when the build has them (make_nsp.c's picture_names:
-# the ChevimanPorts splash)
-PICTURES = {"chevimanports.bmp"}
+# the ChevimanPorts splash, CONTROLS' button pictures)
+PICTURES = {"chevimanports.bmp", "input_prompts.bmp"}
 
 CONTENT_TYPES = {0: "program", 1: "meta", 2: "control"}
 

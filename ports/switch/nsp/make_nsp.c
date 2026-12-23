@@ -3,23 +3,23 @@
  *    Description: OutRunners NSP's work: the Switch game as an .nsp to install, made from the game's Switch
  *                 build, the player's ROM set and the player's console keys (for the command line and the
  *                 window alike)
- *    Version:     0.1.0
+ *    Version:     0.1.1
  *    Created:     30-10-2026
- *    Modified:    16-12-2026
+ *    Modified:    23-12-2026
  *    Author:      Sebastian Toyos
  *
  *    license:BSD-3-Clause
- *    As the computer's first run does, it takes the game's assets out of the player's orunners.zip
- *    (rom_pack.c: runtime/src/extract.c, then the assets pack), and puts the pack in the Switch game's RomFS:
- *    the Switch reads it there and makes nothing. The .nsp holds three NCAs: the program (its ExeFS: main, main.npdm; its RomFS: outrunners.assets,
- *    and the pictures the game's Switch build has beside main: the ChevimanPorts splash, as TMNT's port has it),
- *    its control data (control.nacp and the icon, a copy for each language) and the content meta that lists
- *    them, ciphered with the keys of the player's console (prod.keys: header_key and
- *    key_area_key_application_00). Nothing it reads or writes leaves the player's computer. The NCAs are
- *    not signed by Nintendo: the console installs them with its signature patches, as any homebrew .nsp.
- *    The command line (main.c) and the window (window.c) make it here alike, so the same inputs make the
- *    same .nsp from either. What it holds as it goes is freed however it ends (the window makes one .nsp
- *    after another), and the keys' bytes are wiped first.
+ *    As the computer's first run does, it takes the game's assets out of the player's orunners.zip (rom_pack.c:
+ *    runtime/src/extract.c, then the assets pack), and puts the pack in the Switch game's RomFS: the Switch reads it
+ *    there and makes nothing. The .nsp holds three NCAs: the program (its ExeFS: main, main.npdm; its RomFS:
+ *    outrunners.assets, and the pictures the game's Switch build has beside main: the ChevimanPorts splash, as TMNT's
+ *    port has it, and CONTROLS' button pictures), its control data (control.nacp and the icon, a copy for each
+ *    language) and the content meta that lists them, ciphered with the keys of the player's console (prod.keys:
+ *    header_key and key_area_key_application_00). Nothing it reads or writes leaves the player's computer. The NCAs
+ *    are not signed by Nintendo: the console installs them with its signature patches, as any homebrew .nsp. The
+ *    command line (main.c) and the window (window.c) make it here alike, so the same inputs make the same .nsp from
+ *    either. What it holds as it goes is freed however it ends (the window makes one .nsp after another), and the
+ *    keys' bytes are wiped first.
  */
 #include "make_nsp.h"
 #include "crypto.h"
@@ -31,11 +31,12 @@
 #include <sys/stat.h>
 
 #define ASSETS_FILE  "outrunners.assets"
-#define PICTURES     1
+#define PICTURES     2
 
-/* The pictures the game reads beside its assets (the ChevimanPorts splash, console/art): from its pieces into its
-   RomFS, with the assets, as TMNT's port has them; pieces without one make an .nsp without it */
-static const char *const picture_names[PICTURES] = { "chevimanports.bmp" };
+/* The pictures the game reads beside its assets (the ChevimanPorts splash, console/art; CONTROLS' button pictures,
+   ports/sdl/prompts): from its pieces into its RomFS, with the assets, as TMNT's port has them; pieces without one
+   make an .nsp without it */
+static const char *const picture_names[PICTURES] = { "chevimanports.bmp", "input_prompts.bmp" };
 #define NACP_SIZE    0x4000u
 #define LANGUAGES    16
 
@@ -488,7 +489,7 @@ int make_nsp(const nsp_inputs *inputs, FILE *log, nsp_step step, void *context, 
 	buffer *const held[] = {
 		&work.nso, &work.npdm, &work.nacp, &work.icon, &work.assets, &work.exefs, &work.romfs, &work.control_romfs,
 		&work.cnmt, &work.meta_pfs0, &work.program_nca, &work.control_nca, &work.meta_nca, &work.nsp,
-		&work.sections[0].data, &work.sections[1].data, &work.pictures[0],
+		&work.sections[0].data, &work.sections[1].data, &work.pictures[0], &work.pictures[1],
 	};
 	int made;
 
