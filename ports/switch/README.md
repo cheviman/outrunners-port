@@ -10,7 +10,9 @@ is the same game as on a computer, with what a game console asks for:
   CONTROLS changes them; so does `/switch/outrunners/controls.ini` on the SD card, by hand, a line a control with
   its buttons after the `|`: `gas = Up | rightstickup, righttrigger, a` and `brake = Down | rightstickdown,
   lefttrigger, b` give the right stick's up and down the pedals, pressed as far as the stick goes (issue 42).
-- **2 PLAYERS side by side**, with a second controller (another pair of Joy-Con or a Pro Controller).
+- **MULTIPLAYER**: two players side by side with a second controller (another pair of Joy-Con or a Pro Controller);
+  three or four with a controller each, in the same race, a quarter of the screen each. With three controllers or more
+  a page asks who plays: A on each one's controller, then +.
 - **The board's video is drawn on three cores**: the game runs on core 0, the video's rows on cores 1 and 2
   too (`runtime/src/workers.c`, libnx's threads, each on its core); in a one player game only the screen
   shown is drawn (`s32_video_show_screens`).

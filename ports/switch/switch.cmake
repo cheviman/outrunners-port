@@ -1,7 +1,7 @@
 # Name:        switch.cmake
 # Description: the Nintendo Switch build (devkitPro's toolchain): the console game alone, as the pieces of its
 #              .nsp (the NSO, main.npdm, the NACP and the icon) and, where the assets pack is, as OutRunners.nro
-# Version:     0.1.3
+# Version:     0.1.4
 # Created:     30-10-2026
 # Modified:    23-12-2026
 # Author:      Sebastian Toyos
@@ -10,14 +10,31 @@
 # does. The game is the same console build as on a computer, with SDL 3 for the Switch (below: devkitPro's own
 # branch of it), its picture fixed and WIDE (ORUNNERS_HANDHELD, ORUNNERS_SCREEN_WIDE), its controls put where the
 # player wants them on OPTIONS > CONTROLS, with the Switch's letters (ORUNNERS_CONTROLS_PAGE: issues 68 and 72), 2
-# PLAYERS side by side with a second controller (ORUNNERS_TWO_PLAYERS) and no EXIT in its menu (ORUNNERS_SYSTEM_EXIT:
+# PLAYERS side by side with a second controller (ORUNNERS_TWO_PLAYERS), three or four in four quarters of the screen
+# with theirs (ORUNNERS_FOUR_PLAYERS) and no EXIT in its menu (ORUNNERS_SYSTEM_EXIT:
 # HOME leaves it). The Switch makes nothing from the ROM set: the game reads its assets pack from its own romfs,
 # which a computer fills with the player's (the .nsp, made there with the player's keys; or, where the build has
 # the pack beside the executables, build/bin/outrunners.assets, the .nro for the Homebrew Menu, the player's own
 # and never shared).
 
 target_compile_definitions(orunners_game_console PUBLIC ORUNNERS_HANDHELD ORUNNERS_SCREEN_WIDE ORUNNERS_TWO_PLAYERS
-	ORUNNERS_SYSTEM_EXIT ORUNNERS_CONTROLS_PAGE)
+	ORUNNERS_SYSTEM_EXIT ORUNNERS_CONTROLS_PAGE ORUNNERS_FOUR_PLAYERS)
+
+# Three or four players (ORUNNERS_FOUR_PLAYERS: issue 35): the second machine, the game's libraries a second time in
+# the one program (ports/sdl/second_machine.h). Its copy of them is joined into one object, whose names are made its
+# own but for second_machine_open; what it takes from outside (the C library, libnx, arcade-lan) is the program's
+add_library(orunners_second_objects OBJECT ports/sdl/second_machine.c)
+target_link_libraries(orunners_second_objects PRIVATE orunners_game_console orunners_sound)
+set(ORUNNERS_SECOND_MACHINE ${CMAKE_BINARY_DIR}/second_machine.o)
+add_custom_command(OUTPUT ${ORUNNERS_SECOND_MACHINE}
+	COMMAND ${CMAKE_C_COMPILER} -r -nostdlib -o ${CMAKE_BINARY_DIR}/second_machine_joined.o
+		$<TARGET_OBJECTS:orunners_second_objects> -Wl,--start-group $<TARGET_FILE:orunners_game_console>
+		$<TARGET_FILE:orunners_sound> $<TARGET_FILE:s32runtime> -Wl,--end-group
+	COMMAND ${CMAKE_OBJCOPY} --keep-global-symbol=second_machine_open ${CMAKE_BINARY_DIR}/second_machine_joined.o
+		${ORUNNERS_SECOND_MACHINE}
+	DEPENDS orunners_second_objects $<TARGET_OBJECTS:orunners_second_objects> orunners_game_console orunners_sound s32runtime
+	COMMENT "The second machine: the game's libraries with names of their own"
+	VERBATIM COMMAND_EXPAND_LISTS)
 
 # SDL 3 for the Switch (Sebas, 19-11-2026: "Probar SDL3 en Switch"; issue 47). SDL's own Switch port is for those
 # under Nintendo's NDA (its docs/README-switch.md), and devkitPro has no package of SDL 3 yet (its portlibs have
@@ -54,8 +71,17 @@ else()
 	set(ORUNNERS_SWITCH_SDL SDL3::SDL3-static)
 endif()
 
-add_executable(OutRunners ports/sdl/main.c ports/sdl/gl_present.c ports/sdl/gl_mixer.c ports/sdl/forces.c ports/sdl/controls.c)
+add_executable(OutRunners ports/sdl/main.c ports/sdl/gl_present.c ports/sdl/gl_mixer.c ports/sdl/forces.c ports/sdl/controls.c
+	ports/sdl/four_players.c ${ORUNNERS_SECOND_MACHINE})
+set_source_files_properties(${ORUNNERS_SECOND_MACHINE} PROPERTIES EXTERNAL_OBJECT ON GENERATED ON)
 target_link_libraries(OutRunners PRIVATE orunners_game_console orunners_sound ${ORUNNERS_SWITCH_SDL})
+# a check's build, on an emulator: its game controllers played from tests/pads.txt in the game's folder
+# (ports/sdl/test_pads.c; the same check on Windows: CMakeLists.txt)
+option(ORUNNERS_FOUR_TEST "Build OutRunners with its players' controllers played from a file" OFF)
+if(ORUNNERS_FOUR_TEST)
+	target_sources(OutRunners PRIVATE ports/sdl/test_pads.c)
+	target_compile_definitions(OutRunners PRIVATE ORUNNERS_FOUR_TEST)
+endif()
 set_target_properties(OutRunners PROPERTIES SUFFIX ".elf")
 
 # devkitPro's tools: the NACP (the title's name, author and version), the NSO, main.npdm and the .nro

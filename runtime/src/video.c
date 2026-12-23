@@ -3,9 +3,9 @@
  *    Description: Sega System Multi 32 video: the tilemaps, text, bitmap and backdrop layers, the sprite
  *                 frame buffers and the two mixers, drawing each frame of both screens from the board's
  *                 memories
- *    Version:     0.1.4
+ *    Version:     0.1.5
  *    Created:     13-10-2026
- *    Modified:    19-12-2026
+ *    Modified:    23-12-2026
  *    Author:      Sebastian Toyos
  *
  *    license:BSD-3-Clause
@@ -78,8 +78,9 @@ typedef struct clip_runs
 	uint16_t lists[256][16];
 } clip_runs;
 
-/* The source of one row of a layer: its pixel at a screen column */
-typedef uint16_t (*pixel_source)(const void *row, int x);
+/* The source of one row of a layer: 'count' of its pixels from a screen column on into 'pixels'; returns how many of
+   them are transparent */
+typedef int (*pixel_source)(const void *row, int x, int count, uint16_t *pixels);
 
 /* A layer in the mixer's list (video.h: index a LAYER_) */
 typedef s32_mix_layer mix_layer;
@@ -99,7 +100,10 @@ typedef struct sprite_drawing
 	int color;
 	int transparent_bits;       /* an indirect color with all these bits set is transparent */
 	uint16_t table[16];
+	uint32_t pixels[2][256];    /* what each pen puts in the buffer, or NO_PIXEL: in a word's middle, and at its ends */
 } sprite_drawing;
+
+#define NO_PIXEL 0x10000u
 
 static struct
 {
@@ -221,37 +225,81 @@ static void clip_area(area *target, const area *bounds)
 
 /* ---- tiles and text cells ---- */
 
-/* The pen (0-15) of a pixel of a 16x16 tile */
-static int tile_pen(uint32_t tile, int x, int y)
+/* 'count' pixels of a row of a tilemap (its left and right pages, 32 x 16 cells each, 512 x 256 pixels) into
+   'pixels', cell by cell: from 'column' on (12.20, the pages one after the other), 'step' a pixel. A cell is the
+   tile number (13 bits, the bank above them), its color (bits 4-12, over the number) and its flips (bit 14 x,
+   bit 15 y). Returns how many are transparent */
+static int tilemap_run(uint16_t *pixels, int count, const int *pages, int bank, int line, uint32_t column, uint32_t step)
 {
-	return video.graphics.tile_pens[tile % video.graphics.tile_count][y * 16 + x];
+	int transparent = 0;
+
+	while (count > 0)
+	{
+		const uint32_t place = (column >> 24) & 0x3f;
+		const uint16_t cell = video_word((uint32_t)pages[place >> 5] << 9 | (uint32_t)(line >> 4) << 5 | (place & 31));
+		const uint32_t tile = ((uint32_t)bank << 13 | (cell & 0x1fff)) % video.graphics.tile_count;
+		const uint8_t *const pens = video.graphics.tile_pens[tile] + ((cell & 0x8000) ? 15 - (line & 15) : (line & 15)) * 16;
+		const uint16_t color = (uint16_t)(((cell >> 4) & 0x1ff) << 4);
+		const uint32_t flip = (cell & 0x4000) ? 15 : 0;
+
+		if (step == 1u << 20 && ((column >> 20) & 15) == 0 && count >= 16)
+		{
+			/* (a whole cell, as nearly all are) */
+			for (uint32_t x = 0; x < 16; x++)
+			{
+				const uint8_t pen = pens[x ^ flip];
+
+				pixels[x] = pen ? (uint16_t)(color | pen) : 0;
+				transparent += pen == 0;
+			}
+			pixels += 16;
+			count -= 16;
+			column += 16u << 20;
+			continue;
+		}
+		do
+		{
+			const uint8_t pen = pens[((column >> 20) & 15) ^ flip];
+
+			*pixels++ = pen ? (uint16_t)(color | pen) : 0;
+			transparent += pen == 0;
+			column += step;
+		} while (--count > 0 && ((column >> 24) & 0x3f) == place);
+	}
+	return transparent;
 }
 
-/* A pixel of a tilemap page (32 x 16 cells, 512 x 256 pixels). A cell is the tile number (13 bits, the
-   bank above them), its color (bits 4-12, over the number) and its flips (bit 14 x, bit 15 y). */
-static uint16_t page_pixel(int page, int bank, int y, int x)
+/* A row of the text layer (64 x 32 cells of 8x8, a 512 x 256 map), 'count' pixels of it from its left into
+   'pixels', cell by cell. The cells' page and the bank of their graphics come from register 0x5C, 'control'; the
+   graphics are in video RAM too, 32 bytes a character, four bytes a row, the high nibble first. Returns whether all of
+   them are transparent */
+static bool text_row(uint16_t *pixels, int count, uint16_t control, int y)
 {
-	const uint16_t cell = video_word((uint32_t)page << 9 | (uint32_t)(y >> 4) << 5 | (uint32_t)(x >> 4));
-	const uint32_t tile = (uint32_t)bank << 13 | (cell & 0x1fff);
-	const int column = (cell & 0x4000) ? 15 - (x & 15) : (x & 15);
-	const int line = (cell & 0x8000) ? 15 - (y & 15) : (y & 15);
-	const int pen = tile_pen(tile, column, line);
+	bool transparent = true;
 
-	return pen ? (uint16_t)(((cell >> 4) & 0x1ff) << 4 | pen) : 0;
-}
+	for (int x = 0; x < count; x += 8)
+	{
+		const uint16_t cell = video_word((uint32_t)((control >> 4) & 0x1f) << 11 | (uint32_t)(y >> 3) << 6 | (uint32_t)(x >> 3));
+		const uint32_t character = (uint32_t)(control & 7) << 9 | (cell & 0x1ff);
+		const uint32_t row = character * 32 + (uint32_t)(y & 7) * 4;
+		const uint16_t color = (uint16_t)(((cell >> 9) & 0x7f) << 4);
 
-/* A pixel of the text layer (64 x 32 cells of 8x8, a 512 x 256 map). The cells' page and the bank of
-   their graphics come from register 0x5C; the graphics are in video RAM too, 32 bytes a character,
-   four bytes a row, the high nibble first. */
-static uint16_t text_pixel(int y, int x)
-{
-	const uint16_t control = video_register(0x5c);
-	const uint16_t cell = video_word((uint32_t)((control >> 4) & 0x1f) << 11 | (uint32_t)(y >> 3) << 6 | (uint32_t)(x >> 3));
-	const uint32_t character = (uint32_t)(control & 7) << 9 | (cell & 0x1ff);
-	const uint8_t value = video_byte(character * 32 + (uint32_t)(y & 7) * 4 + (uint32_t)(x & 7) / 2);
-	const int pen = (x & 1) ? (value & 0x0f) : (value >> 4);
+		if (!(video_byte(row) | video_byte(row + 1) | video_byte(row + 2) | video_byte(row + 3)))
+		{
+			for (int pixel = 0; pixel < 8 && x + pixel < count; pixel++)    /* (as nearly all are) */
+				pixels[x + pixel] = 0;
+			continue;
+		}
+		transparent = false;
+		for (int pixel = 0; pixel < 8 && x + pixel < count; pixel++)
+		{
+			const uint8_t value = video_byte(row + (uint32_t)pixel / 2);
+			const int pen = (pixel & 1) ? (value & 0x0f) : (value >> 4);
 
-	return pen ? (uint16_t)(((cell >> 9) & 0x7f) << 4 | pen) : 0;
+			pixels[x + pixel] = pen ? (uint16_t)(color | pen) : 0;
+		}
+	}
+	return transparent;
 }
 
 /* ---- clip windows ---- */
@@ -427,11 +475,10 @@ static void draw_row(layer *out, int y, const uint16_t *runs, bool drawn, pixel_
 	{
 		if (drawn)
 		{
-			for (int x = runs[0]; x < runs[1] && x < WIDTH; x++)
-			{
-				pixels[x] = pixel(row, x);
-				transparent += pixels[x] == 0;
-			}
+			const int end = runs[1] < WIDTH ? runs[1] : WIDTH;
+
+			if (runs[0] < end)
+				transparent += pixel(row, runs[0], end - runs[0], pixels + runs[0]);
 		}
 		else
 		{
@@ -516,12 +563,12 @@ typedef struct zoomed_row
 	uint32_t x_step;
 } zoomed_row;
 
-static uint16_t zoomed_pixel(const void *source, int x)
+static int zoomed_pixels(const void *source, int x, int count, uint16_t *pixels)
 {
 	const zoomed_row *row = (const zoomed_row *)source;
-	const uint32_t column = row->x_start + row->x_step * (uint32_t)(x - video.visible.left - video.side);
 
-	return page_pixel(row->pages[(column >> 29) & 1], row->bank, row->line, (column >> 20) & 0x1ff);
+	return tilemap_run(pixels, count, row->pages, row->bank, row->line,
+		row->x_start + row->x_step * (uint32_t)(x - video.visible.left - video.side), row->x_step);
 }
 
 /* What a zoomed tilemap draws with, the same on every row (its rows on the workers' bands) */
@@ -554,7 +601,7 @@ static void draw_zoomed_rows(void *context, int first, int last)
 			(uint32_t)row.pages[0] | (uint32_t)row.pages[1] << 7 | (uint32_t)row.bank << 14 | (uint32_t)row.line << 16 | 20u << 24
 		};
 
-		put_row(zoomed->into, y, video.runs.lists[video.runs.list_of_row[y]], zoomed->first_drawn, zoomed_pixel, &row,
+		put_row(zoomed->into, y, video.runs.lists[video.runs.list_of_row[y]], zoomed->first_drawn, zoomed_pixels, &row,
 			S32_ROWS_TILEMAP, values);
 	}
 }
@@ -631,12 +678,12 @@ typedef struct scrolled_row
 	int x_step;
 } scrolled_row;
 
-static uint16_t scrolled_pixel(const void *source, int x)
+static int scrolled_pixels(const void *source, int x, int count, uint16_t *pixels)
 {
 	const scrolled_row *row = (const scrolled_row *)source;
 	const uint32_t column = (uint32_t)(row->x_start + row->x_step * (x - video.visible.left - video.side));
 
-	return page_pixel(row->pages[(column >> 9) & 1], row->bank, row->line, column & 0x1ff);
+	return tilemap_run(pixels, count, row->pages, row->bank, row->line, column << 20, (uint32_t)row->x_step << 20);
 }
 
 /* What a scrolled tilemap draws with, the same on every row */
@@ -682,7 +729,7 @@ static void draw_scrolled_rows(void *context, int first, int last)
 			};
 
 			put_row(&video.layers[LAYER_NBG0 + scrolled->number], y, video.runs.lists[video.runs.list_of_row[y]],
-				scrolled->first_drawn, scrolled_pixel, &row, S32_ROWS_TILEMAP, values);
+				scrolled->first_drawn, scrolled_pixels, &row, S32_ROWS_TILEMAP, values);
 		}
 	}
 }
@@ -712,17 +759,30 @@ static void draw_scrolled(int number)
 static void draw_text_rows(void *context, int first, int last)
 {
 	const bool flip = *(const bool *)context;
+	const uint16_t control = video_register(0x5c);
+	const int width = video.visible.right + 1;
+	const int shown = video.side ? 320 : width;    /* (WIDE: the sides clear) */
 
 	for (int y = first; y <= last; y++)
-		for (int x = video.visible.left; x <= video.visible.right; x++)
-		{
-			const int column = x - video.side;
+	{
+		uint16_t *const pixels = video.layers[LAYER_TEXT].pixels[y];
 
-			if (video.side && (column < 0 || column >= 320))
-				video.layers[LAYER_TEXT].pixels[y][x] = 0;    /* (WIDE: the sides clear) */
-			else
-				video.layers[LAYER_TEXT].pixels[y][x] = flip ? text_pixel(255 - y, 511 - column) : text_pixel(y, column);
+		if (video.side)
+		{
+			memset(pixels, 0, (size_t)video.side * sizeof(pixels[0]));
+			memset(pixels + video.side + 320, 0, (size_t)video.side * sizeof(pixels[0]));
 		}
+		if (flip)
+		{
+			uint16_t row[512];
+
+			video.layers[LAYER_TEXT].empty[y] = text_row(row, 512, control, 255 - y);
+			for (int x = 0; x < shown; x++)
+				pixels[video.side + x] = row[511 - x];
+		}
+		else
+			video.layers[LAYER_TEXT].empty[y] = text_row(pixels + video.side, shown, control, y);
+	}
 }
 
 static void draw_text(void)
@@ -749,19 +809,21 @@ typedef struct bitmap_row
 	bool bits8;
 } bitmap_row;
 
-static uint16_t bitmap_pixel(const void *source, int x)
+static int bitmap_pixels(const void *source, int x, int count, uint16_t *pixels)
 {
 	const bitmap_row *row = (const bitmap_row *)source;
-	const int column = (x - video.side + row->x_scroll) & 0x1ff;
-	int pixel;
+	int transparent = 0;
 
-	if (row->bits8)
+	for (int index = 0; index < count; index++)
 	{
-		pixel = video_byte(row->start + (uint32_t)column) + row->color;
-		return (pixel & 0xff) ? (uint16_t)pixel : 0;
+		const int column = (x + index - video.side + row->x_scroll) & 0x1ff;
+		const int pixel = row->color + (row->bits8 ? video_byte(row->start + (uint32_t)column)
+			: (video_word(row->start + (uint32_t)column / 4) >> (4 * (column & 3))) & 0x0f);
+
+		pixels[index] = (pixel & (row->bits8 ? 0xff : 0x0f)) ? (uint16_t)pixel : 0;
+		transparent += pixels[index] == 0;
 	}
-	pixel = ((video_word(row->start + (uint32_t)column / 4) >> (4 * (column & 3))) & 0x0f) + row->color;
-	return (pixel & 0x0f) ? (uint16_t)pixel : 0;
+	return transparent;
 }
 
 /* What the bitmap layer draws with, the same on every row */
@@ -787,7 +849,7 @@ static void draw_bitmap_rows(void *context, int first, int last)
 		const uint32_t values[3] = { row.start, (uint32_t)row.x_scroll, (uint32_t)row.color };
 
 		put_row(&video.layers[LAYER_BITMAP], y, video.runs.lists[video.runs.list_of_row[y]], bitmap->first_drawn,
-			bitmap_pixel, &row, S32_ROWS_BITMAP | (row.bits8 ? 32u : 0u), values);
+			bitmap_pixels, &row, S32_ROWS_BITMAP | (row.bits8 ? 32u : 0u), values);
 	}
 }
 
@@ -1063,26 +1125,10 @@ void s32_video_sprite_ops_done(void)
 	sprite_log.ram_count = 0;
 }
 
-static void put_sprite_pixel(const sprite_drawing *sprite, int x, int pen, int skipped_pen)
+static void put_sprite_pixel(const sprite_drawing *sprite, int x, uint32_t pixel)
 {
-	int pixel;
-
-	if (x < sprite->inside->left || x > sprite->inside->right || pen == skipped_pen)
-		return;
 	if (sprite->outside_row && x >= sprite->outside->left && x <= sprite->outside->right)
 		return;
-	if (!sprite->indirect)
-	{
-		if (pen == 0)
-			return;
-		pixel = sprite->color | pen;
-	}
-	else
-	{
-		pixel = sprite->bits8 ? sprite->table[pen >> 4] | (pen & 0x0f) : sprite->table[pen];
-		if ((pixel & sprite->transparent_bits) == sprite->transparent_bits)
-			return;
-	}
 	if (!sprite->shadow)
 	{
 		sprite->row[x] = (uint16_t)pixel;
@@ -1091,6 +1137,27 @@ static void put_sprite_pixel(const sprite_drawing *sprite, int x, int pen, int s
 	}
 	else
 		sprite->row[x] &= 0x7fff;
+}
+
+/* The pixel each of a sprite's pens puts in the buffer: its color's, or its table's, NO_PIXEL where it is transparent.
+   Pen 0 is too in a word's middle, and 'end_pen' as its first or its last (0: an opaque sprite's, none) */
+static void find_sprite_pixels(sprite_drawing *sprite, int end_pen)
+{
+	const int pens = sprite->bits8 ? 256 : 16;
+
+	for (int pen = 0; pen < pens; pen++)
+	{
+		int pixel = sprite->color | pen;
+		bool transparent = pen == 0;
+
+		if (sprite->indirect)
+		{
+			pixel = sprite->bits8 ? sprite->table[pen >> 4] | (pen & 0x0f) : sprite->table[pen];
+			transparent = (pixel & sprite->transparent_bits) == sprite->transparent_bits;
+		}
+		sprite->pixels[0][pen] = transparent || pen == 0 ? NO_PIXEL : (uint16_t)pixel;
+		sprite->pixels[1][pen] = transparent || pen == end_pen ? NO_PIXEL : (uint16_t)pixel;
+	}
 }
 
 /* A 32-bit word of sprite graphics: from the ROM bank, or from sprite RAM itself */
@@ -1108,35 +1175,53 @@ static uint32_t sprite_graphics(bool from_ram, uint32_t bank, uint32_t index)
 }
 
 /* One row of a sprite: words of 8 pens (4 bits) or 4 (8 bits), each pen repeated or skipped by the
-   zoom. The first and last pen of a word are transparent at all ones (unless the sprite is opaque),
+   zoom: a pixel of the screen at a time, the pens between two of them passed over. The first and last pen of a word are transparent at all ones (unless the sprite is opaque),
    and a word that ends with them ends the row. */
 static void draw_sprite_row(const sprite_drawing *sprite, bool from_ram, uint32_t bank, uint32_t address,
 	int x, int x_end, int x_delta, int x_zoom, int end_pen)
 {
 	const int bits = sprite->bits8 ? 8 : 4;
-	const int pens = 32 / bits;
+	const int last = 32 / bits - 1;
 	const int pen_mask = (1 << bits) - 1;
-	int x_accumulator = 0;
+	const int left = sprite->inside->left;
+	const int right = sprite->inside->right;
+	const bool plain = !sprite->outside_row && !sprite->shadow;    /* (as nearly all are) */
+	const bool blank = sprite->pixels[1][0] == NO_PIXEL;    /* a word of zeros shows nothing */
+	const int word_end = (last + 1) << 16;
+	uint16_t *const row = sprite->row;
+	uint8_t *const extra_row = sprite->extra_row;
+	int at = 0;    /* the pen of the word, 16 bits below the unit */
 
 	while (x != x_end)
 	{
 		const uint32_t word = sprite_graphics(from_ram, bank, address++);
-		int pen = 0;
 
-		for (int index = 0; index < pens; index++)
+		if (word == 0 && blank)
 		{
-			const int skipped_pen = (index == 0 || index == pens - 1) ? end_pen : 0;
-
-			pen = (int)(word >> (32 - bits * (index + 1))) & pen_mask;
-			while (x_accumulator < 0x10000 && x != x_end)
-			{
-				put_sprite_pixel(sprite, x, pen, skipped_pen);
+			for (; at < word_end && x != x_end; at += x_zoom)
 				x += x_delta;
-				x_accumulator += x_zoom;
-			}
-			x_accumulator -= 0x10000;
+			at -= word_end;
+			continue;
 		}
-		if (end_pen != 0 && pen == pen_mask)
+		for (; at < word_end && x != x_end; at += x_zoom, x += x_delta)
+		{
+			const int index = at >> 16;
+			const uint32_t pen = (word >> (32 - bits * (index + 1))) & (uint32_t)pen_mask;
+			const uint32_t pixel = sprite->pixels[index == 0 || index == last][pen];
+
+			if (pixel == NO_PIXEL || x < left || x > right)
+				continue;
+			if (!plain)
+			{
+				put_sprite_pixel(sprite, x, pixel);
+				continue;
+			}
+			row[x] = (uint16_t)pixel;
+			if (extra_row)
+				extra_row[x] = sprite->extra;
+		}
+		at -= word_end;
+		if (end_pen != 0 && (int)(word & (uint32_t)pen_mask) == pen_mask)
 			break;
 	}
 }
@@ -1214,7 +1299,7 @@ static int draw_sprite(uint32_t entry, int x_offset, int y_offset, const area *i
 
 	if (s32_video_sprite_observer != NULL && !from_ram && sprite_log.drawing)
 	{
-		/* the pixel each pen puts in the buffer, as put_sprite_pixel works it out */
+		/* the pixel each pen puts in the buffer, as find_sprite_pixels works it out */
 		uint16_t pixels[256];
 		const int pens = sprite.bits8 ? 256 : 16;
 
@@ -1308,8 +1393,10 @@ static int draw_sprite(uint32_t entry, int x_offset, int y_offset, const area *i
 				record[S32_SPRITE_TABLE + index] = (uint32_t)sprite.table[2 * index] | (uint32_t)sprite.table[2 * index + 1] << 16;
 		sprite_log.walk_ram = sprite_log.walk_ram || from_ram;
 	}
-	if (!sprite_log.drawing)
-		return taken;
+	if (!sprite_log.drawing
+		|| (y_delta > 0 ? y > inside->bottom || y_end <= inside->top : y < inside->top || y_end >= inside->bottom))
+		return taken;    /* (or none of its rows in the clip, or in this thread's band) */
+	find_sprite_pixels(&sprite, end_pen);
 
 	for (int row = y; row != y_end; row += y_delta)
 	{
@@ -1623,7 +1710,10 @@ typedef struct mixing
 	int fade_index;     /* the faded tilemap's layer (s32_video_fade_tilemap), or -1 */
 	int fade_weight;    /* its look before: this many parts of fade_parts */
 	int fade_parts;
+	uint32_t colours[3][0x4000];    /* the palette as the frame's pixels, with each of the colour offsets in use */
 } mixing;
+
+static void light_palette(mixing *setup);
 
 static void mix_rows(void *context, int first_row, int last_row);
 
@@ -1785,7 +1875,100 @@ static void mix(int screen, int drawn)
 	if (video.mix_place != S32_MIX_HERE)
 		describe_mixing(&setup, drawn);
 	if (video.mix_place != S32_MIX_ELSEWHERE)
+	{
+		light_palette(&setup);
 		s32_workers_rows(mix_rows, &setup, video.visible.top, video.visible.bottom);
+	}
+}
+
+/* A layer of a row's list: its row of pixels (NULL: the sprites, whose pixel each list is chosen by), and its colours */
+typedef struct listed_layer
+{
+	const uint16_t *pixels;
+	const uint32_t *colours;
+	uint32_t base;
+	uint8_t shift;
+	bool blends;
+	bool last;          /* the backdrop */
+} listed_layer;
+
+/* The colours a pixel of nothing but its own layer comes out as: the whole palette's once a frame */
+static void light_palette(mixing *setup)
+{
+	const uint16_t *const palette = s32_board.palette[setup->screen];
+	int used = 0;
+
+	for (int group = 0; group <= setup->grouping.mask; group++)
+		for (const mix_layer *layer = setup->orders[group];; layer++)
+		{
+			used |= 1 << layer->offsets;
+			if (layer->index == LAYER_BACKDROP)
+				break;
+		}
+	for (int set = 0; set < 3; set++)
+	{
+		const int *const offsets = setup->offsets[set];
+		uint32_t *const colours = setup->colours[set];
+
+		if (!bit((uint32_t)used, set))
+			continue;
+		for (int index = 0; index < 0x4000; index++)
+		{
+			const int color = palette[index];
+			int red = (color & 0x1f) + offsets[0];
+			int green = ((color >> 5) & 0x1f) + offsets[1];
+			int blue = ((color >> 10) & 0x1f) + offsets[2];
+
+			red = red > 31 ? 31 : (red > 0 ? red : 0);
+			green = green > 31 ? 31 : (green > 0 ? green : 0);
+			blue = blue > 31 ? 31 : (blue > 0 ? blue : 0);
+			colours[index] = (uint32_t)red << 19 | (uint32_t)green << 11 | (uint32_t)blue << 3;
+		}
+	}
+}
+
+static uint32_t listed_colour(const listed_layer *entry, uint32_t pixel)
+{
+	return entry->colours[(entry->base + ((pixel >> entry->shift) & 0xfff0) + (pixel & 0x0f)) & 0x3fff];
+}
+
+/* A sprite group's layers of row 'y', from the top down to the backdrop, those with nothing in the row left out, and
+   the sprites too when not 'sprites' */
+static void list_row(const mixing *setup, int group, bool sprites, int y, const uint16_t *const *rows, listed_layer *to)
+{
+	for (const mix_layer *layer = setup->orders[group];; layer++)
+	{
+		if (layer->index == LAYER_SPRITES ? !sprites
+			: layer->index <= LAYER_BITMAP && video.layers[layer->index].empty[y])
+			continue;
+		to->pixels = layer->index == LAYER_SPRITES ? NULL : rows[layer->index];
+		to->colours = setup->colours[layer->offsets];
+		to->base = layer->palette_base;
+		to->shift = layer->shift;
+		to->blends = layer->blend != 0;
+		to->last = layer->index == LAYER_BACKDROP;
+		if (to->last)
+			return;
+		to++;
+	}
+}
+
+/* The pixels of a row from 'x' to 'end' while they have no sprite and do not blend, on the list 'layers' without the
+   sprites. Returns the first it leaves */
+static int mix_clear(const listed_layer *layers, const uint16_t *sprites, int x, int end, uint32_t *to)
+{
+	for (; x <= end && sprites[x] == 0xffff; x++)
+	{
+		const listed_layer *entry = layers;
+		uint32_t pixel;
+
+		while ((pixel = entry->pixels[x] & 0x1fff) == 0 && !entry->last)
+			entry++;
+		if (entry->blends)
+			break;
+		to[x] = listed_colour(entry, pixel);
+	}
+	return x;
 }
 
 static void mix_rows(void *context, int first_row, int last_row)
@@ -1801,6 +1984,8 @@ static void mix_rows(void *context, int first_row, int last_row)
 	const int (*const offsets)[3] = setup->offsets;
 	const mix_layer (*const orders)[8] = setup->orders;
 	const int fade_index = setup->fade_index;
+	listed_layer lists[16][9];
+	listed_layer clear[9];
 
 	/* the sprite buffer is scanned flipped as the sprite controls say */
 	for (int y = first_row; y <= last_row; y++)
@@ -1823,12 +2008,69 @@ static void mix_rows(void *context, int first_row, int last_row)
 		if (fade_index >= 0)
 			old_rows[fade_index] = video.fade.drawn.empty[y] ? transparent_row : video.fade.drawn.pixels[y];
 
+		const bool runs = fade_index < 0 && sprite_dx > 0;
+		uint32_t listed = 0;    /* the groups whose list is this row's */
+
+		if (runs)
+			list_row(setup, grouping.mask, false, y, rows, clear);
 		for (int x = video.visible.left; x <= video.visible.right; x++, sprite_x += sprite_dx)
 		{
+			bool blended = false;
+
+			if (runs)
+			{
+				const int next = mix_clear(clear, rows[LAYER_SPRITES], x, video.visible.right, video.frame[screen][y]);
+
+				sprite_x += next - x;
+				x = next;
+				if (x > video.visible.right)
+					break;
+				blended = rows[LAYER_SPRITES][x] == 0xffff;
+			}
+
 			const int sprite_pixel = rows[LAYER_SPRITES][sprite_x];
 			const int group = (sprite_pixel >> grouping.shift) & grouping.mask;
 			int shadow = 0;
 			int pixel;
+
+			/* a pixel of nothing but its own layer's colour (no blend, shadow, extra colour nor fade), as nearly all
+			   are, on the row's list of layers; the others go through every step below */
+			if (fade_index < 0 && !blended)
+			{
+				const listed_layer *entry = lists[group];
+
+				if (!bit(listed, group))
+				{
+					list_row(setup, group, true, y, rows, lists[group]);
+					listed |= 1u << group;
+				}
+
+				for (;; entry++)
+				{
+					if (entry->pixels)
+					{
+						pixel = entry->pixels[x] & 0x1fff;
+						if (pixel != 0 || entry->last)
+							break;
+						continue;
+					}
+					shadow = ~sprite_pixel & shadow_mask;
+					if ((sprite_pixel & 0x7fff) == 0x7fff)
+						continue;
+					pixel = sprite_pixel & sprite_bits;
+					if ((pixel & 0x7ffe) != shadow_pen)
+						break;
+					shadow = 1;
+				}
+				if (!shadow && !entry->blends && !(video.extra_used && !entry->pixels
+					&& video.extra_pixels[screen][video.shown_sprites][sprite_y][sprite_x]))
+				{
+					video.frame[screen][y][x] = listed_colour(entry, (uint32_t)pixel);
+					continue;
+				}
+				shadow = 0;
+			}
+
 			const mix_layer *first = top_layer(orders[group], rows, x, sprite_pixel, shadow_mask, sprite_bits,
 				shadow_pen, &pixel, &shadow);
 			uint16_t color = palette_color(screen, first, pixel);

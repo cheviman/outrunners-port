@@ -3,9 +3,9 @@
  *    Description: the forces the controllers give back: a racing wheel's centring spring, and the cabinet's
  *                 wheel motor as a wheel's shake, a game controller's rumble or a phone's vibration; and the
  *                 tyres sliding as a lighter shake and an eased spring
- *    Version:     0.2.2
+ *    Version:     0.2.3
  *    Created:     06-11-2026
- *    Modified:    30-11-2026
+ *    Modified:    23-12-2026
  *    Author:      Sebastian Toyos
  *
  *    license:BSD-3-Clause
@@ -59,7 +59,7 @@
 #include <stdio.h>
 #include <string.h>
 
-#define FORCES_PLAYERS 2
+#define FORCES_PLAYERS 4
 #define SHAKE_PERIOD   40     /* ms: the shake's, 25 a second */
 #define SPRING_WATCH   60     /* frames: the spring's status asked for once a second... */
 #define SPRING_RENEW   600    /* ...and the spring run again every 10 seconds */

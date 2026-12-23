@@ -1,9 +1,9 @@
 /**
  *    Name:        sampler.c
  *    Description: the game's sampler: 32 voices of looped samples with an envelope, vibrato and tremolo, in stereo
- *    Version:     0.1.0
+ *    Version:     0.1.1
  *    Created:     12-12-2026
- *    Modified:    12-12-2026
+ *    Modified:    23-12-2026
  *    Author:      Sebastian Toyos
  *
  *    license:BSD-3-Clause
@@ -15,6 +15,7 @@
 #include "sound/sampler.h"
 
 #include <math.h>
+#include <string.h>
 
 #define UNIT_BITS      12                      /* below the unit: positions, steps, levels, gains */
 #define UNIT           (1 << UNIT_BITS)
@@ -364,25 +365,46 @@ static int32_t clamp(int32_t value)
 	return value < -32768 ? -32768 : value > 32767 ? 32767 : value;
 }
 
+/* 'count' samples of a voice added to 'sum', its side's: every other value */
+static void voice_render(voice *of, int32_t gain, int32_t *sum, size_t count)
+{
+	voice now = *of;    /* (a copy of its own, which the sums cannot change: it stays in the processor's registers) */
+
+	for (; count && now.playing; count--, sum += 2)
+	{
+		const int32_t value = voice_next(&now);
+
+		*sum += gain != 256 ? value * gain / 256 : value;    /* (a port's mix: 256 the same, exactly) */
+	}
+	*of = now;
+}
+
 void sampler_render(int32_t *samples, size_t count)
 {
-	for (; count; count--, samples += 2)
+	int32_t nowhere[2 * 256];    /* (a voice on neither side goes on as the others do, unheard) */
+
+	memset(samples, 0, count * 2 * sizeof(*samples));
+	for (unsigned number = 0; number < SAMPLER_VOICES; number++)
 	{
-		int32_t sides[3] = { 0, 0, 0 };
+		voice *const of = &voices[number];
 
-		for (unsigned number = 0; number < SAMPLER_VOICES; number++)
-			if (voices[number].playing && voices[number].sample)
+		if (!of->playing || !of->sample)
+			continue;
+		if (of->side == SAMPLER_LEFT || of->side == SAMPLER_RIGHT)
+			voice_render(of, voice_gains[number], &samples[of->side == SAMPLER_RIGHT], count);
+		else
+			for (size_t left = count; left; left -= left < 256 ? left : 256)
 			{
-				int32_t value = voice_next(&voices[number]);
-
-				if (voice_gains[number] != 256)    /* (a port's mix: 256 the same, exactly) */
-					value = value * voice_gains[number] / 256;
-				sides[voices[number].side] += value;
+				memset(nowhere, 0, sizeof(nowhere));
+				voice_render(of, voice_gains[number], nowhere, left < 256 ? left : 256);
 			}
+	}
+	for (size_t index = 0; index < count * 2; index += 2)
+	{
 		if (sides_joined)
-			sides[SAMPLER_LEFT] = sides[SAMPLER_RIGHT] = sides[SAMPLER_LEFT] + sides[SAMPLER_RIGHT];
-		samples[0] = clamp(sides[SAMPLER_LEFT]);
-		samples[1] = clamp(sides[SAMPLER_RIGHT]);
+			samples[index] = samples[index + 1] = samples[index] + samples[index + 1];
+		samples[index] = clamp(samples[index]);
+		samples[index + 1] = clamp(samples[index + 1]);
 	}
 }
 

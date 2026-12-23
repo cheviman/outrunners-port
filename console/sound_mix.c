@@ -2,9 +2,9 @@
  *    Name:        sound_mix.c
  *    Description: OPTIONS > SOUND's MUSIC, EFFECTS and VOICE (issue 57): the samples by what they are, and the gains
  *                 the settings give each of them
- *    Version:     0.2.0
+ *    Version:     0.2.1
  *    Created:     25-11-2026
- *    Modified:    19-12-2026
+ *    Modified:    23-12-2026
  *    Author:      Sebastian Toyos
  *
  *    A player's issue 57: the DJ over the radio's songs. The game's sound is all sampled (the synthesizer's notes are
@@ -21,9 +21,12 @@
 
 #include <string.h>
 
+#define RIGHT_SEAT_NUMBERS 0x100u
+#define PCM_UNHEARD        3u    /* the category none of the sounds has */
+
 /* A sound's category, by the folder of the WAV it plays in the group: the songs' drums and instruments MUSIC, the
    speech VOICE, the rest (the engines, the tyres, the effects, the scenery, none) EFFECTS */
-uint8_t console_sample_category(unsigned number, unsigned group)
+static uint8_t sample_category(unsigned number, unsigned group)
 {
 	const char *const name = assets_sample_name(number, group);
 
@@ -36,6 +39,18 @@ uint8_t console_sample_category(unsigned number, unsigned group)
 	return PCM_EFFECTS;
 }
 
+/* ... as it is heard (sound_set_categories) */
+uint8_t console_sample_category(unsigned number, unsigned group)
+{
+	const uint8_t category = sample_category(number, group);
+
+	/* (three or four players on one device: the left seat's songs and DJ alone, from the car select on; the right one's
+	   numbers are from 0x100 on, and the second machine's gains have neither) */
+	if (console_link_on() && number >= RIGHT_SEAT_NUMBERS && category != PCM_EFFECTS)
+		return PCM_UNHEARD;
+	return category;
+}
+
 /* The gains SOUND's settings give each category, its setting over 5 (5 the game's own, 10 twice it, 0 none);
    SOUND_CATEGORIES of 'gains' */
 void console_sound_gains(int32_t *gains)
@@ -45,5 +60,5 @@ void console_sound_gains(int32_t *gains)
 	gains[PCM_MUSIC] = settings->music_volume * 256 / 5;
 	gains[PCM_EFFECTS] = settings->effects_volume * 256 / 5;
 	gains[PCM_VOICE] = settings->voice_volume * 256 / 5;
-	gains[3] = 256;    /* (none of the categories: as it is) */
+	gains[PCM_UNHEARD] = 0;
 }

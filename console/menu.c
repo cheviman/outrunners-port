@@ -2,9 +2,9 @@
  *    Name:        menu.c
  *    Description: the console's menus on the left seat's screen: PRESS START in the attract mode, the title's
  *                 menu, DELUXE, NETWORK with its rooms, and OPTIONS with its pages
- *    Version:     0.1.9
+ *    Version:     0.1.10
  *    Created:     29-10-2026
- *    Modified:    21-12-2026
+ *    Modified:    23-12-2026
  *    Author:      Sebastian Toyos
  *
  *    license:BSD-3-Clause
@@ -71,10 +71,16 @@ enum
 	PAGE_CODE,          /* JOIN: a room's code, written */
 	PAGE_ROOMS,         /* JOIN: the rooms found */
 	PAGE_ROOM,          /* the room hosted or joined */
-	PAGE_SOUND          /* OPTIONS' SOUND: VOLUME, MUSIC, EFFECTS and VOICE (issue 57) */
+	PAGE_SOUND,         /* OPTIONS' SOUND: VOLUME, MUSIC, EFFECTS and VOICE (issue 57) */
+	PAGE_PLAYERS        /* 2 PLAYERS with three game controllers or more: who plays (issue 35) */
 };
 
-static const char *const menu_items[] = { "ARCADE", "2 PLAYERS", "NETWORK", "& KNUCKLES", "OPTIONS", "EXIT" };
+#ifdef ORUNNERS_FOUR_PLAYERS
+#define TWO_PLAYERS_NAME "MULTIPLAYER"    /* (two to four) */
+#else
+#define TWO_PLAYERS_NAME "2 PLAYERS"
+#endif
+static const char *const menu_items[] = { "ARCADE", TWO_PLAYERS_NAME, "NETWORK", "& KNUCKLES", "OPTIONS", "EXIT" };
 static const char *const deluxe_items[] = { "CLASSIC", "TIME ATTACK", "FULL", "REVERSE", "BACK" };
 static const char *const options_items[] = { "CONTROLS", "DIFFICULTY", "TIME", "VIDEO", "SOUND", "SOUND TEST", "STEERING", "FPS",
 	"2P MUSIC", "BACK" };
@@ -1246,6 +1252,157 @@ static void room_frame(uint32_t pressed)
 	darken_page();
 }
 
+/* ---- who plays: 2 PLAYERS with three game controllers or more (issue 35) ---- */
+
+static struct
+{
+	uint32_t there;                             /* the game controllers plugged in, a bit each */
+	uint32_t pressed[CONSOLE_PLAYERS_MOST];     /* what each one pressed since the left seat's last frame */
+	int last;                                   /* the last one that picked anything: 2 PLAYERS', in from the start */
+	uint32_t in;                                /* those that play */
+	bool starting;                              /* START pressed: waiting for the second machine */
+	bool ready;                                 /* the second machine at its title (the port's) */
+	bool failed;                                /* no second machine: two players at the most */
+	int asked;                                  /* the players of the race asked for (console_players_start) */
+	uint8_t seats[CONSOLE_PLAYERS_MOST];        /* each seat's controller */
+} players = { .seats = { 0, 1, 2, 3 } };
+
+static int count_bits(uint32_t bits)
+{
+	int count = 0;
+
+	for (; bits; bits &= bits - 1u)
+		count++;
+	return count;
+}
+
+static void own_seats(void)
+{
+	for (int seat = 0; seat < CONSOLE_PLAYERS_MOST; seat++)
+		players.seats[seat] = (uint8_t)seat;
+}
+
+/* The seats to the controllers in, in their order, the rest after them */
+static void seat_players(void)
+{
+	int seat = 0;
+
+	for (int wanted = 1; wanted >= 0; wanted--)
+		for (int controller = 0; controller < CONSOLE_PLAYERS_MOST; controller++)
+			if ((int)((players.in >> controller) & 1u) == wanted)
+				players.seats[seat++] = (uint8_t)controller;
+}
+
+static void open_players_page(void)
+{
+	players.in = 1u << players.last;
+	players.starting = false;
+	memset(players.pressed, 0, sizeof(players.pressed));
+	open_page(PAGE_PLAYERS, 0);
+}
+
+/* The page: a line a controller; each one's ACCEPT (or START) puts it in, its BACK takes it out (out already: back
+   to the menu), and START of one in starts the race of those in, two or more */
+static int players_frame(void)
+{
+	int row = 0, number = 0;
+
+	players.in &= players.there | 1u;    /* (one unplugged is out; the first one's the keyboard too) */
+	for (int controller = 0; controller < CONSOLE_PLAYERS_MOST; controller++)
+	{
+		const uint32_t pressed = players.pressed[controller], bit = 1u << controller;
+
+		players.pressed[controller] = 0u;
+		if (pressed & ACTION_BIT(ACTION_BACK))
+		{
+			if ((players.in & bit) == 0u || count_bits(players.in) == 1)
+			{
+				open_page(PAGE_MENU, MENU_LINE(MENU_TWO_PLAYERS));
+				return MENU_NOTHING;
+			}
+			players.in &= ~bit;
+			players.starting = false;
+		}
+		else if ((pressed & (ACTION_BIT(ACTION_ACCEPT) | ACTION_BIT(ACTION_START))) && (players.in & bit) == 0u)
+		{
+			players.in |= bit;
+			queue_sound(MENU_SOUND);
+		}
+		else if ((pressed & ACTION_BIT(ACTION_START)) && count_bits(players.in) >= 2)
+			players.starting = true;
+	}
+	if (players.starting && (count_bits(players.in) < 2 || (players.failed && count_bits(players.in) > 2)))
+		players.starting = false;
+	if (players.starting && count_bits(players.in) == 2)
+	{
+		seat_players();
+		open_page(PAGE_NONE, 0);
+		return MENU_START_TWO;
+	}
+	if (players.starting && players.ready)
+	{
+		seat_players();
+		players.starting = false;
+		players.asked = count_bits(players.in);
+	}
+	page_heading("PLAYERS");
+	for (int controller = 0; controller < CONSOLE_PLAYERS_MOST; controller++)
+	{
+		const bool in = ((players.in >> controller) & 1u) != 0u;
+		char name[16], value[16];
+
+		if (!in && ((players.there >> controller) & 1u) == 0u)
+			continue;
+		number += in;
+		snprintf(name, sizeof(name), "CONTROLLER %d", controller + 1);
+		snprintf(value, sizeof(value), in ? "PLAYER %d" : "PRESS A", number);
+		line_at(row++, in, name, value);
+	}
+	if (players.starting)
+		centred(PAGE_Y + 16 + 6 * PAGE_STEP, 1, colours.title, "JUST A MOMENT PLEASE");
+	else if ((menu.blink++ & 16) == 0)
+		centred(PAGE_Y + 16 + 6 * PAGE_STEP, 1, colours.title, players.failed ? "2 PLAYERS ONLY" : count_bits(players.in) >= 2 ? "START WHEN ALL ARE IN"
+			: "2 PLAYERS OR MORE");
+	darken_page();
+	return MENU_NOTHING;
+}
+
+void console_controllers(uint32_t there)
+{
+	players.there = there & ((1u << CONSOLE_PLAYERS_MOST) - 1u);
+}
+
+void console_controller_actions(int controller, uint32_t pressed)
+{
+	players.pressed[controller] |= pressed;
+	if (pressed & (ACTION_BIT(ACTION_ACCEPT) | ACTION_BIT(ACTION_START)))
+		players.last = controller;
+}
+
+bool console_players_open(void)
+{
+	return menu.page == PAGE_PLAYERS;
+}
+
+void console_players_ready(bool ready, bool failed)
+{
+	players.failed = failed;
+	players.ready = ready;
+}
+
+int console_players_start(void)
+{
+	const int asked = players.asked;
+
+	players.asked = 0;
+	return asked;
+}
+
+int console_seat_controller(int seat)
+{
+	return players.seats[seat];
+}
+
 /* The title's menu and DELUXE: their lines centred under the logo, over a shadow (the items lines lists, or
    all of them); DELUXE's BACK a line further down, as on the pages */
 static void list_frame(const char *const *items, const int *lines, int count)
@@ -1381,8 +1538,13 @@ int console_menu_frame(uint32_t mode)
 	}
 	switch (menu.page)
 	{
+		case PAGE_PLAYERS:
+			hold_title(true);
+			page_colours(false);
+			return players_frame();
 		case PAGE_MENU:
 			hold_title(false);
+			own_seats();
 			if (pressed & ACTION_BIT(ACTION_BACK))
 			{
 				open_page(PAGE_NONE, 0);
@@ -1397,6 +1559,11 @@ int console_menu_frame(uint32_t mode)
 						open_page(PAGE_NONE, 0);
 						return MENU_START_ONE;
 					case MENU_TWO_PLAYERS:
+						if (count_bits(players.there) > 2)
+						{
+							open_players_page();
+							return title_opening() ? MENU_NOTHING : MENU_TITLE;
+						}
 						open_page(PAGE_NONE, 0);
 						return MENU_START_TWO;
 					case MENU_NETWORK:

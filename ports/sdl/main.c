@@ -2,7 +2,7 @@
  *    Name:        main.c
  *    Description: the game in a window: SDL2 shows its screens, plays its sound, reads the controls and
  *                 keeps the pace, around the same game and board the headless runs check
- *    Version:     0.1.14
+ *    Version:     0.1.15
  *    Created:     21-10-2026
  *    Modified:    23-12-2026
  *    Author:      Sebastian Toyos
@@ -98,6 +98,12 @@
 #ifdef ORUNNERS_TOUCH
 #include "touch.h"
 #endif
+#ifdef ORUNNERS_FOUR_PLAYERS
+#include "four_players.h"  /* three or four players on the device (the Switch's: issue 35) */
+#endif
+#ifdef ORUNNERS_FOUR_TEST
+#include "test_pads.h"     /* (a check's: game controllers played from a file) */
+#endif
 #if defined(ORUNNERS_CONSOLE) && !defined(ORUNNERS_HANDHELD)
 #define WHEEL_SETUP    /* OPTIONS > STEERING's SET UP WHEEL: a computer's (wheel_setup.c, wheel_extras.c) */
 #include "wheel_setup.h"
@@ -150,7 +156,12 @@ static void android_multicast_lock(bool wanted);
 #define TITLE               "OutRunners Arcade"
 #define FILE_NAME           "orunners"
 #endif
-#define PLAYERS             2
+#define PLAYERS             2          /* the board's seats */
+#ifdef ORUNNERS_FOUR_PLAYERS
+#define SEATS               4          /* and the second machine's two: a game controller and a screen each */
+#else
+#define SEATS               PLAYERS
+#endif
 #define WINDOW_SCALE        2
 #define QUEUE_FRAMES_MAX    6          /* sound queued beyond this many frames is dropped */
 #define WHEEL_LEFT          0x10       /* the wheel's travel, as MAME has it */
@@ -208,7 +219,7 @@ static SDL_AudioStream *audio;    /* the sound's stream, on the default device *
 #ifndef ORUNNERS_SDL2_LAYER
 static SDL_AudioDeviceID audio_device;    /* (the default device, at its own format: open_audio) */
 #endif
-static SDL_Gamepad *controllers[PLAYERS];
+static SDL_Gamepad *controllers[SEATS];
 #ifndef ORUNNERS_CONSOLE
 static bool smooth;                   /* the arcade's F3: smooth pixels (the console's are OPTIONS > VIDEO's) */
 #endif
@@ -237,14 +248,24 @@ static bool gpu_sprites;            /* the sprites drawn on the GPU too (gl_mixe
 static bool cpu_sprites;            /* --cpu-sprites: the video draws them */
 static bool gpu_check;              /* --gpu-check: both mix them, and the GPU's is read back and compared */
 static uint64_t gpu_checked, gpu_frames_differing, gpu_pixels_differing;
-static bool gpu_mixed[2];           /* a screen's last frame the GPU's, at gpu_places in the texture */
-static SDL_Rect gpu_places[2];
-static int gpu_firsts[2];           /* the frame's column at the place's left */
+#if defined(__SWITCH__) && defined(ORUNNERS_FOUR_PLAYERS)
+#define FOUR_ON_GPU 1               /* the GPU mixes the four screens alone, one and two players' the CPU */
+static bool gpu_for_four = true;    /* ... until it does not keep their pace (watch_pace), or they come out wrong */
+#endif
+#define GPU_TRIAL 6                 /* the first frames the GPU mixes for four, with something in them, drawn by both */
+static int gpu_trial;               /* ... and compared: how many are left (Eden's come out wrong, all one colour) */
+static bool gpu_mixed[SEATS];         /* a screen's last frame the GPU's, at gpu_places in the texture */
+static SDL_Rect gpu_places[SEATS];
+static int gpu_firsts[SEATS];          /* the frame's column at the place's left */
 
 /* The wheels and pedals as the keyboard leaves them, frame to frame */
-static int wheel[PLAYERS] = { WHEEL_CENTRE, WHEEL_CENTRE };
-static int gas[PLAYERS];
-static int brake[PLAYERS];
+#ifdef ORUNNERS_FOUR_PLAYERS
+static int wheel[SEATS] = { WHEEL_CENTRE, WHEEL_CENTRE, WHEEL_CENTRE, WHEEL_CENTRE };
+#else
+static int wheel[SEATS] = { WHEEL_CENTRE, WHEEL_CENTRE };
+#endif
+static int gas[SEATS];
+static int brake[SEATS];
 
 /* ---- files ---- */
 
@@ -334,12 +355,22 @@ static void load_backup_ram(void)
 
 /* ---- the picture ---- */
 
-/* The screens the window shows, from the left one: the arcade's two; the console's left one, both in
-   2 PLAYERS */
+/* A race of three or four: the window shows the two machines' four screens, a quarter each (four_players.c) */
+static bool four_screens(void)
+{
+#ifdef ORUNNERS_FOUR_PLAYERS
+	return four_players_on();
+#else
+	return false;
+#endif
+}
+
+/* The board's screens the window shows, from the left one: the arcade's two; the console's left one, both in
+   2 PLAYERS and with four screens */
 static int screens_shown(void)
 {
 #ifdef ORUNNERS_CONSOLE
-	return console_both_screens() ? 2 : 1;
+	return console_both_screens() || four_screens() ? 2 : 1;
 #else
 	return 2;
 #endif
@@ -445,6 +476,8 @@ static int screen_width(void)
 #ifdef ORUNNERS_CONSOLE
 	/* (2 PLAYERS: each screen the board's 320, console_wide_side; as wide as WIDE's they sat between black bars,
 	   smaller than the window had room for: issue 44) */
+	if (four_screens())
+		return console_wide_shown_width(WIDE_16_9);    /* (four of 16:9 fill a screen of 16:9) */
 	return console_wide_shown_width(screens_shown() == 2 ? WIDE_OFF : console_wide_in_effect());
 #else
 	return 320;
@@ -454,7 +487,7 @@ static int screen_width(void)
 static void picture_size(int *width, int *height)
 {
 	*width = (screens_stacked() ? 1 : screens_shown()) * screen_width();
-	*height = (screens_stacked() ? 2 : 1) * S32_VIDEO_HEIGHT;
+	*height = (screens_stacked() || four_screens() ? 2 : 1) * S32_VIDEO_HEIGHT;
 }
 
 #if defined(ORUNNERS_CONSOLE) && ((defined(ORUNNERS_SCREEN_WIDE) && (defined(__ANDROID__) || defined(SDL_PLATFORM_IOS))) \
@@ -662,8 +695,8 @@ static int pixels_kind(void)
 
 static bool pause_requested;
 static bool pause_shown;            /* the window shows pause_pixels, not the game's frame */
-static uint32_t pause_pixels[2][S32_VIDEO_MAX_WIDTH * S32_VIDEO_HEIGHT];
-static int pause_widths[2];
+static uint32_t pause_pixels[SEATS][S32_VIDEO_MAX_WIDTH * S32_VIDEO_HEIGHT];
+static int pause_widths[SEATS];
 #endif
 
 #ifdef ORUNNERS_TOUCH
@@ -674,7 +707,7 @@ static int pause_widths[2];
 
 static const SDL_Rect side_map_source = { S32_VIDEO_MAX_WIDTH, S32_VIDEO_HEIGHT, SIDE_MAP_WIDTH, S32_VIDEO_HEIGHT };
 
-static bool draw_on_gpu(const SDL_Rect *place, int first, const s32_mixing *mixing);
+static bool draw_on_gpu(const SDL_Rect *place, int first, int screen, const s32_mixing *mixing, const uint32_t *pixels);
 
 static void upload_side_map(void)
 {
@@ -683,7 +716,7 @@ static void upload_side_map(void)
 	const int first = width > SIDE_MAP_WIDTH ? (width - SIDE_MAP_WIDTH) / 2 : 0;    /* (the middle of a WIDE frame) */
 	const s32_mixing *const mixing = s32_video_mixing(1);
 
-	if (gpu_mixer && mixing->mixed && !mixing->black && draw_on_gpu(&side_map_source, first, mixing))
+	if (gpu_mixer && mixing->mixed && !mixing->black && draw_on_gpu(&side_map_source, first, 1, mixing, pixels))
 		return;
 	SDL_UpdateTexture(texture, &side_map_source, pixels + first, S32_VIDEO_MAX_WIDTH * (int)sizeof(uint32_t));
 }
@@ -995,6 +1028,9 @@ static void present(SDL_Rect source)
 #ifdef ORUNNERS_CONSOLE
 	draw_fps(&shown[0]);
 #endif
+#ifdef ORUNNERS_FOUR_TEST
+	test_pads_picture(renderer);
+#endif
 	SDL_RenderPresent(renderer);
 }
 
@@ -1257,7 +1293,7 @@ static void on_sprites_due(bool erase, bool draw)
 static void choose_mix_place(void)
 {
 	const bool here = !gpu_mixer || video_hashes;
-	const s32_mix_place place = here ? S32_MIX_HERE : (gpu_check ? S32_MIX_BOTH : S32_MIX_ELSEWHERE);
+	const s32_mix_place place = here ? S32_MIX_HERE : (gpu_check || gpu_trial ? S32_MIX_BOTH : S32_MIX_ELSEWHERE);
 	s32_mix_place sprites = gpu_sprites ? place : S32_MIX_HERE;
 
 #ifdef ORUNNERS_HANDHELD
@@ -1271,11 +1307,10 @@ static void choose_mix_place(void)
 }
 
 /* --gpu-check: the frame the GPU mixed into 'place', read back, against the video's */
-static void check_gpu_frame(const SDL_Rect *place, int first, const s32_mixing *mixing)
+static void check_gpu_frame(const SDL_Rect *place, int first, int screen, const s32_mixing *mixing,
+	const uint32_t *video_frame)
 {
 	static uint32_t read[S32_VIDEO_MAX_WIDTH * S32_VIDEO_HEIGHT];
-	int width = 0;
-	const uint32_t *const video_frame = s32_video_frame(mixing->screen, &width);
 	uint64_t differing = 0;
 
 	if (!gl_mixer_read(renderer, texture, place, read, place->w))
@@ -1293,7 +1328,7 @@ static void check_gpu_frame(const SDL_Rect *place, int first, const s32_mixing *
 				continue;
 			if (differing == 0 && gpu_frames_differing < 40)
 				fprintf(stderr, "gpu check: frame %" PRIu32 ", screen %d, the first at column %d row %d: %06X, the "
-					"GPU's %06X\n", mixing->frame, mixing->screen, first + x, y, (unsigned)expected, (unsigned)got);
+					"GPU's %06X\n", mixing->frame, screen, first + x, y, (unsigned)expected, (unsigned)got);
 			differing++;
 		}
 	gpu_checked++;
@@ -1303,30 +1338,63 @@ static void check_gpu_frame(const SDL_Rect *place, int first, const s32_mixing *
 		gpu_pixels_differing += differing;
 		if (gpu_frames_differing <= 40)
 			fprintf(stderr, "gpu check: frame %" PRIu32 ", screen %d: %" PRIu64 " pixels differ\n", mixing->frame,
-				mixing->screen, differing);
+				screen, differing);
 	}
 }
 
-/* A screen's frame mixed on the GPU into 'place' of the texture, the frame's column 'first' at its left */
-static bool draw_on_gpu(const SDL_Rect *place, int first, const s32_mixing *mixing)
+/* A frame of the trial: whether the GPU mixed it into 'place' as the video did, 'pixels' from its column 'first' on. One
+   of a single colour, right, proves nothing */
+static bool gpu_frame_right(const SDL_Rect *place, int first, const uint32_t *pixels)
 {
-	if (!gl_mixer_draw(renderer, texture, place, first, mixing))
+	static uint32_t read[S32_VIDEO_MAX_WIDTH * S32_VIDEO_HEIGHT];
+	bool plain = true;
+
+	if (!gl_mixer_read(renderer, texture, place, read, place->w))
+		return false;
+	for (int y = 0; y < place->h; y++)
+		for (int x = 0; x < place->w; x++)
+		{
+			const uint32_t expected = pixels[y * S32_VIDEO_MAX_WIDTH + first + x] & 0xFFFFFFu;
+
+			if (read[y * place->w + x] != expected)
+				return false;
+			plain = plain && expected == (pixels[first] & 0xFFFFFFu);
+		}
+	if (!plain)
+		gpu_trial--;
+	return true;
+}
+
+/* A screen's frame mixed on the GPU into 'place' of the texture, the frame's column 'first' at its left; 'pixels' the
+   video's, for --gpu-check */
+static bool draw_on_gpu(const SDL_Rect *place, int first, int screen, const s32_mixing *mixing, const uint32_t *pixels)
+{
+	const bool drawn = gl_mixer_draw(renderer, texture, place, first, mixing);
+
+	if (!drawn || (gpu_trial > 0 && !gpu_frame_right(place, first, pixels)))
 	{
-		fprintf(stderr, "gl: a frame not mixed on the GPU: the CPU mixes them from the next on\n");
+		if (gpu_mixer)
+			fprintf(stderr, drawn ? "gl: the GPU's frame is not the video's: the CPU mixes them\n"
+				: "gl: a frame not mixed on the GPU: the CPU mixes them from the next on\n");
 		gpu_mixer = false;
+#ifdef FOUR_ON_GPU
+		gpu_for_four = false;
+#endif
 		return false;
 	}
 	if (gpu_check)
-		check_gpu_frame(place, first, mixing);
+		check_gpu_frame(place, first, screen, mixing, pixels);
 	return true;
 }
 
 #ifdef ORUNNERS_CONSOLE
+static const uint32_t *screen_frame(int screen, int *width);
+
 /* A screen's last frame as the window shows it, into 'pixels': the video's, or the GPU's read back from the
    texture (the columns the window shows; the others black) */
 static void last_frame(int screen, uint32_t *pixels, int *width)
 {
-	memcpy(pixels, s32_video_frame(screen, width), S32_VIDEO_MAX_WIDTH * S32_VIDEO_HEIGHT * sizeof(uint32_t));
+	memcpy(pixels, screen_frame(screen, width), S32_VIDEO_MAX_WIDTH * S32_VIDEO_HEIGHT * sizeof(uint32_t));
 	if (gpu_mixed[screen] && !gpu_check)
 	{
 		memset(pixels, 0, S32_VIDEO_MAX_WIDTH * S32_VIDEO_HEIGHT * sizeof(uint32_t));
@@ -1336,6 +1404,23 @@ static void last_frame(int screen, uint32_t *pixels, int *width)
 #endif
 
 #ifndef ORUNNERS_SDL2_LAYER
+/* The GPU's mixer opened, and what else is drawn there; false where the GPU cannot */
+static bool open_gpu_mixer(void)
+{
+	static bool opened;
+
+	if (opened)
+		return true;
+	if (!gl_mixer_open(renderer))
+		return false;
+	opened = true;
+	gpu_layers = !cpu_layers && gl_mixer_draws_layers();
+	gpu_sprites = !cpu_sprites && gl_mixer_draws_sprites();
+	fprintf(stderr, "gl: the layers drawn %s, the sprites %s\n", gpu_layers ? "on the GPU" : "by the CPU",
+		gpu_sprites ? "on the GPU" : "by the CPU");
+	return true;
+}
+
 /* The window's renderer: SDL 3's GL one where the frames' mixing and SMOOTH's and CRT's shaders can be (gl_mixer.c,
    gl_present.c), OpenGL's on Windows (SDL's first is Direct3D 11's) and OpenGL ES 3's on the Switch, Android and
    ARM's Linux (SDL's GLES renderer asks for OpenGL ES 2 unless asked for more; where there is no OpenGL ES 3, as on
@@ -1411,31 +1496,73 @@ static void hash_shown(bool gpu, const SDL_Rect *place, const uint32_t *pixels)
 		}
 }
 
+/* A screen's mixing where the GPU mixes the frame drawn (the video drew none of its own), else NULL */
+static const s32_mixing *screen_mixing(int screen)
+{
+	const s32_mixing *mixing = NULL;
+
+	if (screen < PLAYERS)
+		mixing = gpu_mixer ? s32_video_mixing(screen) : NULL;
+#ifdef ORUNNERS_FOUR_PLAYERS
+	else if (four_players_second()->for_gpu() && !(screen == 3 && four_players_count() == 3
+		&& !four_players_second()->side_map_shown()))
+		mixing = four_players_second()->mixing(screen - PLAYERS);
+#endif
+	return mixing && mixing->mixed && !mixing->black ? mixing : NULL;
+}
+
+/* A screen's last frame: the board's two, or the second machine's (its second one, with three players, the route
+   map beside the third one's race, and black without it) */
+static const uint32_t *screen_frame(int screen, int *width)
+{
+#ifdef ORUNNERS_FOUR_PLAYERS
+	if (screen >= PLAYERS)
+	{
+		const second_machine *const second = four_players_second();
+		static const uint32_t black[S32_VIDEO_MAX_WIDTH * S32_VIDEO_HEIGHT];
+
+		if (screen == 3 && four_players_count() == 3 && !second->side_map_shown())
+		{
+			*width = 320 + 2 * S32_VIDEO_WIDE_SIDE_16_9;    /* (the others' width) */
+			return black;
+		}
+		return second->frame(screen - PLAYERS, width);
+	}
+#endif
+	return s32_video_frame(screen, width);
+}
+
 /* The frames drawn into the window */
 static void show_screens(void)
 {
 	SDL_Rect source = { 0, 0, 0, 0 };
-	const int shown = screens_shown();
+	const int shown = four_screens() ? SEATS : screens_shown();
 	const bool stacked = screens_stacked();
 
 	shown_hash = 0xcbf29ce484222325ull;
 	/* each screen into the texture: the left one at its top left, the right one beside it or under it; with
 	   WIDE 16:9 a frame of 416 pixels loses 9 at each side (20:9's 496 are shown whole), one of 320 sits between
 	   black bars. A frame the GPU mixes goes into its place there, and the CPU's pictures over a frame (OPTIONS >
-	   CONTROLS's) are put over it read back */
-	for (int screen = 0; screen < 2; screen++)
+	   CONTROLS's) are put over it read back. Four screens: the second machine's two under the first one's */
+	for (int screen = 0; screen < SEATS; screen++)
 	{
+		const int across = shown > 2 ? screen & 1 : (stacked ? 0 : screen);
+		const int down = shown > 2 ? screen >> 1 : (stacked ? screen : 0);
 		static uint32_t bars[S32_VIDEO_MAX_WIDTH * S32_VIDEO_HEIGHT];    /* (black) */
 		int width = 0;
-		const uint32_t *pixels = screen < shown ? s32_video_frame(screen, &width) : NULL;
+		const uint32_t *pixels = screen < shown ? screen_frame(screen, &width) : NULL;
 		bool gpu = false;    /* (the frame mixed on the GPU, into the texture) */
 		bool gpu_done = false;    /* (... already, and what goes over it drawn there) */
-		const s32_mixing *const mixing = s32_video_mixing(screen);
+		const s32_mixing *const mixing = screen < shown ? screen_mixing(screen) : NULL;
 
 		gpu_mixed[screen] = false;
 		if (screen >= shown)
 			continue;
-		gpu = gpu_mixer && mixing->mixed && !mixing->black;
+		gpu = mixing != NULL;
+#ifdef ORUNNERS_FOUR_PLAYERS
+		if (screen == PLAYERS)
+			gl_mixer_machine(1, four_players_second()->sprite_ops, four_players_second()->sprite_ops_done);
+#endif
 #ifdef ORUNNERS_CONSOLE
 		if (pause_shown)
 		{
@@ -1452,8 +1579,8 @@ static void show_screens(void)
 		SDL_Rect place;
 		int first = 0;
 
-		place.x = stacked ? 0 : screen * cell;
-		place.y = stacked ? screen * S32_VIDEO_HEIGHT : 0;
+		place.x = across * cell;
+		place.y = down * S32_VIDEO_HEIGHT;
 		place.w = cell;
 		place.h = S32_VIDEO_HEIGHT;
 		if (width > cell)
@@ -1481,7 +1608,7 @@ static void show_screens(void)
 			/* OPTIONS > CONTROLS: the keys' and buttons' pictures over the frame; over the GPU's, drawn there, with
 			   nothing read back (issue 78: read back each frame, the page crawled on a Raspberry Pi 4); where the
 			   GPU cannot, its frame read back and the pictures put over it here */
-			if (gpu && draw_on_gpu(&place, first, mixing))
+			if (gpu && draw_on_gpu(&place, first, screen, mixing, pixels))
 			{
 				static bool said;
 
@@ -1502,7 +1629,7 @@ static void show_screens(void)
 		}
 #endif
 		if (gpu && !gpu_done)
-			gpu = draw_on_gpu(&place, first, mixing);
+			gpu = draw_on_gpu(&place, first, screen, mixing, pixels);
 		gpu_mixed[screen] = gpu;
 		gpu_places[screen] = place;
 		gpu_firsts[screen] = first;
@@ -1510,9 +1637,16 @@ static void show_screens(void)
 			SDL_UpdateTexture(texture, &place, pixels + first, S32_VIDEO_MAX_WIDTH * (int)sizeof(uint32_t));
 		if (frame_hashes)
 			hash_shown(gpu, &place, pixels + first);
-		source.w = stacked ? cell : source.w + cell;
-		source.h = stacked ? source.h + S32_VIDEO_HEIGHT : S32_VIDEO_HEIGHT;
+		source.w = SDL_max(source.w, (across + 1) * cell);
+		source.h = SDL_max(source.h, (down + 1) * S32_VIDEO_HEIGHT);
 	}
+#ifdef ORUNNERS_FOUR_PLAYERS
+	if (shown > PLAYERS)
+	{
+		gl_mixer_machine(0, s32_video_sprite_ops, s32_video_sprite_ops_done);
+		four_players_taken();
+	}
+#endif
 #ifdef ORUNNERS_TOUCH
 	if (console_side_map_shown())
 		upload_side_map();
@@ -1570,6 +1704,9 @@ static void on_frame_shown(void)
 
 	choose_mix_place();
 	s32_video_draw_frame();
+#ifdef ORUNNERS_FOUR_PLAYERS
+	four_players_drawn();
+#endif
 #ifdef ORUNNERS_PACE_TEST
 	test_cpu_load(start);
 #endif
@@ -1834,6 +1971,50 @@ static bool actions_taken;    /* a key or button just bound on CONTROLS: it is n
 #define MENU_BACK_BUTTON   SDL_GAMEPAD_BUTTON_EAST
 #endif
 
+/* The menus' actions held on a game controller */
+static uint32_t pad_actions(SDL_Gamepad *pad)
+{
+	uint32_t held = 0;
+
+	if (pad)
+	{
+		int stick_x, stick_y;
+
+		stick_x = SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTX);
+		stick_y = SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTY);
+		if (SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_DPAD_UP) || stick_y < -16000)
+			held |= ACTION_BIT(ACTION_UP);
+		if (SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_DPAD_DOWN) || stick_y > 16000)
+			held |= ACTION_BIT(ACTION_DOWN);
+		if (SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_DPAD_LEFT) || stick_x < -16000)
+			held |= ACTION_BIT(ACTION_LEFT);
+		if (SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_DPAD_RIGHT) || stick_x > 16000)
+			held |= ACTION_BIT(ACTION_RIGHT);
+		if (SDL_GetGamepadButton(pad, MENU_ACCEPT_BUTTON))
+			held |= ACTION_BIT(ACTION_ACCEPT);
+		if (SDL_GetGamepadButton(pad, MENU_BACK_BUTTON))
+			held |= ACTION_BIT(ACTION_BACK);
+		if (SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_START))
+			held |= ACTION_BIT(ACTION_START) | PAUSE_BIT;
+#ifdef WHEEL_SETUP
+		if (wheel_extras_is_wheel(SDL_GetJoystickGUID(SDL_GetGamepadJoystick(pad)))
+			&& wheel_extras_button(WHEEL_EXTRA_START))
+			held |= ACTION_BIT(ACTION_START) | PAUSE_BIT;    /* (its START on a device of its own) */
+#endif
+	}
+	return held;
+}
+
+/* A race that START may stop: the first machine's, or with four screens either one's */
+static bool can_pause(void)
+{
+#ifdef ORUNNERS_FOUR_PLAYERS
+	return four_players_can_pause();
+#else
+	return console_can_pause();
+#endif
+}
+
 static uint32_t read_actions(const bool *keys)
 {
 	uint32_t held = 0;
@@ -1863,35 +2044,8 @@ static uint32_t read_actions(const bool *keys)
 		held |= touched | ((touched & ACTION_BIT(ACTION_START)) ? PAUSE_BIT : 0);    /* (START pauses a race) */
 	}
 #endif
-	for (int player = 0; player < PLAYERS; player++)
-	{
-		SDL_Gamepad *pad = controllers[player];
-		int stick_x, stick_y;
-
-		if (!pad)
-			continue;
-		stick_x = SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTX);
-		stick_y = SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTY);
-		if (SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_DPAD_UP) || stick_y < -16000)
-			held |= ACTION_BIT(ACTION_UP);
-		if (SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_DPAD_DOWN) || stick_y > 16000)
-			held |= ACTION_BIT(ACTION_DOWN);
-		if (SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_DPAD_LEFT) || stick_x < -16000)
-			held |= ACTION_BIT(ACTION_LEFT);
-		if (SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_DPAD_RIGHT) || stick_x > 16000)
-			held |= ACTION_BIT(ACTION_RIGHT);
-		if (SDL_GetGamepadButton(pad, MENU_ACCEPT_BUTTON))
-			held |= ACTION_BIT(ACTION_ACCEPT);
-		if (SDL_GetGamepadButton(pad, MENU_BACK_BUTTON))
-			held |= ACTION_BIT(ACTION_BACK);
-		if (SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_START))
-			held |= ACTION_BIT(ACTION_START) | PAUSE_BIT;
-#ifdef WHEEL_SETUP
-		if (wheel_extras_is_wheel(SDL_GetJoystickGUID(SDL_GetGamepadJoystick(pad)))
-			&& wheel_extras_button(WHEEL_EXTRA_START))
-			held |= ACTION_BIT(ACTION_START) | PAUSE_BIT;    /* (its START on a device of its own) */
-#endif
-	}
+	for (int player = 0; player < SEATS; player++)
+		held |= pad_actions(controllers[player]);
 	return held;
 }
 
@@ -1902,7 +2056,7 @@ static void bind_button(SDL_JoystickID which, SDL_GamepadButton button)
 {
 	const int player = console_controls_player();
 
-	if (player >= PLAYERS)
+	if (player >= SEATS)
 		return;
 	if (controllers[player] && SDL_GetJoystickID(SDL_GetGamepadJoystick(controllers[player])) == which)
 		controls_bind_button(player, console_controls_waiting(), button);
@@ -1991,6 +2145,10 @@ static void read_events(void)
 	SDL_Event event;
 
 	pointer_frame();
+#ifdef ORUNNERS_FOUR_TEST
+	if (test_pads_frame())
+		program_stop();
+#endif
 	while (SDL_PollEvent(&event))
 	{
 		pointer_event(&event);
@@ -2098,13 +2256,17 @@ static void read_events(void)
 				break;
 #endif
 			case SDL_EVENT_GAMEPAD_ADDED:
+#ifdef ORUNNERS_FOUR_TEST
+				if (!test_pads_takes(event.gdevice.which))
+					break;    /* (this device's own, left out while the file's play) */
+#endif
 #ifdef WHEEL_SETUP
 				if (controller_player(event.gdevice.which) >= 0)
 					break;    /* (a wheel SET UP WHEEL opened already) */
 				if (wheel_extras_is_part(SDL_GetJoystickGUIDForID(event.gdevice.which)))
 					break;    /* (the set up wheel's pedals or shifter: its player's, no player's game controller) */
 #endif
-				for (int player = 0; player < PLAYERS; player++)
+				for (int player = 0; player < SEATS; player++)
 					if (!controllers[player])
 					{
 						controllers[player] = SDL_OpenGamepad(event.gdevice.which);
@@ -2134,7 +2296,7 @@ static void read_events(void)
 				break;
 #endif
 			case SDL_EVENT_GAMEPAD_REMOVED:
-				for (int player = 0; player < PLAYERS; player++)
+				for (int player = 0; player < SEATS; player++)
 					if (controllers[player]
 						&& SDL_GetJoystickID(SDL_GetGamepadJoystick(controllers[player])) == event.gdevice.which)
 					{
@@ -2281,14 +2443,95 @@ static bool load_scripted_actions(const char *path)
 }
 #endif
 
-static void on_controls_update(void)
+#ifdef ORUNNERS_FOUR_PLAYERS
+/* Whether a game controller is there. SDL's on the Switch always has eight, connected or not: the system says it */
+static bool controller_there(int controller)
+{
+	if (!controllers[controller])
+		return false;
+#ifdef __SWITCH__
+#ifdef ORUNNERS_FOUR_TEST
+	if (!test_pads_takes(0))
+		return true;    /* (the file's) */
+#endif
+	return hidGetNpadStyleSet((HidNpadIdType)(HidNpadIdType_No1 + controller)) != 0
+		|| (controller == 0 && hidGetNpadStyleSet(HidNpadIdType_Handheld) != 0);
+#else
+	return true;
+#endif
+}
+
+/* The page of who plays (console/menu.c): the game controllers there are, and what each one newly pressed */
+static void tell_controllers(const bool *keys)
+{
+	static uint32_t held_before[SEATS];
+	uint32_t there = 0;
+
+	for (int controller = 0; controller < SEATS; controller++)
+	{
+		uint32_t held = pad_actions(controllers[controller]);
+
+		if (controller == 0 && keys[SDL_SCANCODE_RETURN])
+			held |= ACTION_BIT(ACTION_ACCEPT) | ACTION_BIT(ACTION_START);    /* (the keyboard: the first one's) */
+		if (controller == 0 && keys[SDL_SCANCODE_ESCAPE])
+			held |= ACTION_BIT(ACTION_BACK);
+		there |= controller_there(controller) ? 1u << controller : 0u;
+		console_controller_actions(controller, held & ~held_before[controller]);
+		held_before[controller] = held;
+	}
+	console_controllers(there);
+}
+#endif
+
+/* The game controller a seat plays with, and whose keys and buttons (OPTIONS > CONTROLS) are the seat's */
+static int seat_controller(int seat)
+{
+#ifdef ORUNNERS_FOUR_PLAYERS
+	return console_seat_controller(seat);
+#else
+	return seat;
+#endif
+}
+
+/* Each seat's 315-5296 of a board (chip 0 its left seat, chip 1 its right one); its ports are active low: a cleared
+   bit is a pressed button */
+typedef struct
+{
+	int wheel, gas, brake;
+	bool shift_up, shift_down, music, previous, next, coin, start;
+} seat_controls;
+
+static void board_inputs(s32_inputs *input, const seat_controls seats[PLAYERS])
+{
+	for (int player = 0; player < PLAYERS; player++)
+	{
+		const seat_controls *const seat = &seats[player];
+
+		input->port_a[player] = (uint8_t)(0xff & ~(seat->shift_up ? 0x01 : 0) & ~(seat->shift_down ? 0x02 : 0));
+		input->port_b[player] = (uint8_t)(0xff & ~(seat->music ? 0x01 : 0) & ~(seat->previous ? 0x02 : 0)
+			& ~(seat->next ? 0x04 : 0));
+		input->port_e[player] = (uint8_t)(0xff & ~(seat->coin ? 0x04 : 0) & ~(seat->start ? 0x10 : 0));
+	}
+	input->analog[0] = (uint8_t)seats[0].wheel;
+	input->analog[1] = (uint8_t)seats[0].gas;
+	input->analog[2] = (uint8_t)seats[0].brake;
+	input->analog[3] = (uint8_t)seats[1].wheel;
+	input->analog[6] = (uint8_t)seats[1].gas;
+	input->analog[7] = (uint8_t)seats[1].brake;
+}
+
+#ifdef ORUNNERS_FOUR_PLAYERS
+static s32_inputs second_inputs;    /* the second machine's board's */
+#endif
+
+static void read_controls(void)
 {
 	const bool *keys;
 	s32_inputs *input = &s32_board.input;
-	bool shift_up[PLAYERS] = { false }, shift_down[PLAYERS] = { false };
-	bool music[PLAYERS] = { false }, previous[PLAYERS] = { false }, next[PLAYERS] = { false };
-	bool coin[PLAYERS] = { false }, start[PLAYERS] = { false };
-	int wheels[PLAYERS], gases[PLAYERS], brakes[PLAYERS];
+	bool shift_up[SEATS] = { false }, shift_down[SEATS] = { false };
+	bool music[SEATS] = { false }, previous[SEATS] = { false }, next[SEATS] = { false };
+	bool coin[SEATS] = { false }, start[SEATS] = { false };
+	int wheels[SEATS], gases[SEATS], brakes[SEATS];
 
 	read_events();
 #ifdef ORUNNERS_CONSOLE
@@ -2326,8 +2569,11 @@ static void on_controls_update(void)
 		const uint32_t held = read_actions(keys);
 
 		console_set_sides();    /* (before VBLANK's sprites and the frame) */
+#ifdef ORUNNERS_FOUR_PLAYERS
+		tell_controllers(keys);
+#endif
 
-		if (console_can_pause() && (held & ~actions_held & PAUSE_BIT))
+		if (can_pause() && (held & ~actions_held & PAUSE_BIT))
 			pause_requested = true;    /* (run_pause, once the frame is done) */
 		else if (!actions_taken)
 			console_actions(held & ~actions_held & ~PAUSE_BIT);
@@ -2359,20 +2605,21 @@ static void on_controls_update(void)
 #ifdef ORUNNERS_CONSOLE
 	/* each seat's keys and game controller buttons, as OPTIONS > CONTROLS binds them (controls.c); player 1's
 	   fingers on the touch controls too */
-	for (int player = 0; player < PLAYERS; player++)
+	for (int seat = 0; seat < SEATS; seat++)
 	{
+		const int player = seat_controller(seat);
 		SDL_Gamepad *pad = controllers[player];
 
-		wheel[player] = steer(wheel[player], holds(player, pad, CONTROL_STEER_LEFT),
+		wheel[seat] = steer(wheel[seat], holds(player, pad, CONTROL_STEER_LEFT),
 			holds(player, pad, CONTROL_STEER_RIGHT));
-		gas[player] = press(gas[player], holds_buttons(player, pad, CONTROL_GAS));
-		brake[player] = press(brake[player], holds_buttons(player, pad, CONTROL_BRAKE));
-		shift_up[player] = holds(player, pad, CONTROL_SHIFT_UP);
-		shift_down[player] = holds(player, pad, CONTROL_SHIFT_DOWN);
-		music[player] = holds(player, pad, CONTROL_MUSIC);
-		previous[player] = holds(player, pad, CONTROL_SONG_BACK);
-		next[player] = holds(player, pad, CONTROL_SONG_NEXT);
-		start[player] = holds(player, pad, CONTROL_START);
+		gas[seat] = press(gas[seat], holds_buttons(player, pad, CONTROL_GAS));
+		brake[seat] = press(brake[seat], holds_buttons(player, pad, CONTROL_BRAKE));
+		shift_up[seat] = holds(player, pad, CONTROL_SHIFT_UP);
+		shift_down[seat] = holds(player, pad, CONTROL_SHIFT_DOWN);
+		music[seat] = holds(player, pad, CONTROL_MUSIC);
+		previous[seat] = holds(player, pad, CONTROL_SONG_BACK);
+		next[seat] = holds(player, pad, CONTROL_SONG_NEXT);
+		start[seat] = holds(player, pad, CONTROL_START);
 	}
 #else
 	wheel[0] = steer(wheel[0], keys[SDL_SCANCODE_LEFT], keys[SDL_SCANCODE_RIGHT]);
@@ -2384,9 +2631,10 @@ static void on_controls_update(void)
 	previous[0] = keys[SDL_SCANCODE_LEFTBRACKET] != 0;
 	next[0] = keys[SDL_SCANCODE_RIGHTBRACKET] != 0;
 #endif
-	for (int player = 0; player < PLAYERS; player++)
+	for (int player = 0; player < SEATS; player++)
 	{
-		SDL_Gamepad *pad = controllers[player];
+		const int controller = seat_controller(player);
+		SDL_Gamepad *pad = controllers[controller];
 
 #ifndef ORUNNERS_CONSOLE
 		coin[player] = keys[SDL_SCANCODE_5 + player] != 0;
@@ -2407,8 +2655,8 @@ static void on_controls_update(void)
 		{
 			const int stick = SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTX);
 #ifdef ORUNNERS_CONSOLE
-			const int pad_gas = trigger_pedal(controls_axis_travel(player, pad, CONTROL_GAS));
-			const int pad_brake = trigger_pedal(controls_axis_travel(player, pad, CONTROL_BRAKE));
+			const int pad_gas = trigger_pedal(controls_axis_travel(controller, pad, CONTROL_GAS));
+			const int pad_brake = trigger_pedal(controls_axis_travel(controller, pad, CONTROL_BRAKE));
 #else
 			const int pad_gas = trigger_pedal(SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER));
 			const int pad_brake = trigger_pedal(SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFT_TRIGGER));
@@ -2450,29 +2698,38 @@ static void on_controls_update(void)
 
 #ifdef ORUNNERS_CONSOLE
 	/* the console: no coins, no operator's switches; a seat whose screen is not shown is let alone */
-	for (int player = 0; player < PLAYERS; player++)
+	for (int player = 0; player < SEATS; player++)
 	{
 		coin[player] = false;
-		if (player >= screens_shown())
+		if (player >= (four_screens() ? SEATS : screens_shown()))
 		{
 			shift_up[player] = shift_down[player] = music[player] = previous[player] = next[player] = false;
 			start[player] = start[player] && player == 1 && console_right_seat_joins();    /* (CLASSIC's challenger) */
 			wheels[player] = WHEEL_CENTRE;
 			gases[player] = brakes[player] = 0;
 		}
-		if (console_can_pause())
+		if (can_pause())
 			start[player] = false;    /* (in a race START pauses) */
+#ifdef ORUNNERS_FOUR_PLAYERS
+		if (four_screens() && player > 0)
+			music[player] = previous[player] = next[player] = false;    /* (the radio is the first player's) */
+		if (player >= PLAYERS)
+			continue;
+#endif
 		console_radio_buttons(player, &music[player], &previous[player], &next[player]);    /* (MUSIC round it all) */
 	}
 #endif
-	/* each player's 315-5296 (chip 0 player 1, chip 1 player 2); its ports are active low: a cleared bit
-	   is a pressed button */
-	for (int player = 0; player < PLAYERS; player++)
 	{
-		input->port_a[player] = (uint8_t)(0xff & ~(shift_up[player] ? 0x01 : 0) & ~(shift_down[player] ? 0x02 : 0));
-		input->port_b[player] = (uint8_t)(0xff & ~(music[player] ? 0x01 : 0) & ~(previous[player] ? 0x02 : 0)
-			& ~(next[player] ? 0x04 : 0));
-		input->port_e[player] = (uint8_t)(0xff & ~(coin[player] ? 0x04 : 0) & ~(start[player] ? 0x10 : 0));
+		seat_controls seats[SEATS];
+
+		for (int seat = 0; seat < SEATS; seat++)
+			seats[seat] = (seat_controls){ wheels[seat], gases[seat], brakes[seat], shift_up[seat], shift_down[seat],
+				music[seat], previous[seat], next[seat], coin[seat], start[seat] };
+		board_inputs(input, seats);
+#ifdef ORUNNERS_FOUR_PLAYERS
+		second_inputs = *input;    /* (what is not a seat's as the first machine's) */
+		board_inputs(&second_inputs, seats + PLAYERS);
+#endif
 	}
 #ifndef ORUNNERS_CONSOLE
 	if (keys[SDL_SCANCODE_9])
@@ -2480,17 +2737,27 @@ static void on_controls_update(void)
 	if (keys[SDL_SCANCODE_F2])
 		input->port_e[0] &= (uint8_t)~0x02;
 #endif
-	input->analog[0] = (uint8_t)wheels[0];
-	input->analog[1] = (uint8_t)gases[0];
-	input->analog[2] = (uint8_t)brakes[0];
-	input->analog[3] = (uint8_t)wheels[1];
-	input->analog[6] = (uint8_t)gases[1];
-	input->analog[7] = (uint8_t)brakes[1];
+}
+
+static void on_controls_update(void)
+{
+	read_controls();
+#ifdef ORUNNERS_FOUR_PLAYERS
+	four_players_inputs(&second_inputs, &console_window_settings);    /* (always: the second machine waits for them) */
+#endif
 }
 
 /* ---- the frame ---- */
 
 #ifdef ORUNNERS_CONSOLE
+/* A colour of the frame the pause stopped at, in a darker grey */
+static uint32_t pause_grey(uint32_t colour)
+{
+	const uint32_t level = ((((colour >> 16) & 0xFF) * 77 + ((colour >> 8) & 0xFF) * 150 + (colour & 0xFF) * 29) >> 8) * 3 / 5;
+
+	return 0xFF000000u | (level << 16) | (level << 8) | level;
+}
+
 /* The pause's picture: the frame it stopped at in grey, the words of the sprite list 'list' ('size' bytes:
    PAUSE and its lines, or the network's WAIT) in colour over it in the game's letters. The frame is drawn
    again as the board stands, then with the words' sprites over it (s32_video_overlay_sprites): the pixels that
@@ -2512,17 +2779,39 @@ static void make_words_picture(const uint32_t frozen[2][S32_VIDEO_MAX_WIDTH * S3
 		const uint32_t *with_words = s32_video_frame(screen, &width);
 
 		for (size_t index = 0; index < S32_VIDEO_MAX_WIDTH * S32_VIDEO_HEIGHT; index++)
-		{
-			const uint32_t colour = frozen[screen][index];
-			const uint32_t level = ((((colour >> 16) & 0xFF) * 77 + ((colour >> 8) & 0xFF) * 150 + (colour & 0xFF) * 29)
-				>> 8) * 3 / 5;
-
 			pause_pixels[screen][index] = with_words[index] != plain[screen][index] ? with_words[index]
-				: 0xFF000000u | (level << 16) | (level << 8) | level;
-		}
+				: pause_grey(frozen[screen][index]);
 	}
 	s32_video_overlay_end();
 }
+
+#ifdef ORUNNERS_FOUR_PLAYERS
+/* Four screens' pause (Sebas): the four in grey and one PAUSE with its lines in the middle of them, as large as with
+   one screen: the words' pixels, which make_words_picture has just put over the left screen, twice as large across
+   the four */
+static void make_four_pause(const uint32_t frozen[SEATS][S32_VIDEO_MAX_WIDTH * S32_VIDEO_HEIGHT])
+{
+	static uint32_t words[S32_VIDEO_MAX_WIDTH * S32_VIDEO_HEIGHT];    /* (0 where there is none) */
+	const int cell = screen_width(), first = (pause_widths[0] - cell) / 2;
+
+	for (size_t index = 0; index < S32_VIDEO_MAX_WIDTH * S32_VIDEO_HEIGHT; index++)
+		words[index] = pause_pixels[0][index] != pause_grey(frozen[0][index]) ? pause_pixels[0][index] : 0;
+	for (int screen = 0; screen < SEATS; screen++)
+	{
+		for (size_t index = 0; index < S32_VIDEO_MAX_WIDTH * S32_VIDEO_HEIGHT; index++)
+			pause_pixels[screen][index] = pause_grey(frozen[screen][index]);
+		for (int y = 0; y < S32_VIDEO_HEIGHT; y++)
+			for (int x = 0; x < cell; x++)
+			{
+				const uint32_t word = words[(size_t)(y + (screen >> 1) * S32_VIDEO_HEIGHT) / 2 * S32_VIDEO_MAX_WIDTH
+					+ (size_t)(first + (x + (screen & 1) * cell) / 2)];
+
+				if (word)
+					pause_pixels[screen][(size_t)y * S32_VIDEO_MAX_WIDTH + (size_t)(first + x)] = word;
+			}
+	}
+}
+#endif
 
 static void make_pause_picture(const uint32_t frozen[2][S32_VIDEO_MAX_WIDTH * S32_VIDEO_HEIGHT], int choice)
 {
@@ -2561,12 +2850,22 @@ static void run_network_wait(void)
 	next_frame = SDL_GetPerformanceCounter();
 }
 
+/* The pause's picture with the line chosen, one screen's or the four's */
+static void draw_pause(const uint32_t frozen[SEATS][S32_VIDEO_MAX_WIDTH * S32_VIDEO_HEIGHT], int choice)
+{
+	make_pause_picture(frozen, choice);
+#ifdef ORUNNERS_FOUR_PLAYERS
+	if (four_screens())
+		make_four_pause(frozen);
+#endif
+}
+
 /* The game stopped, its sound too, the picture in grey under PAUSE: Escape, Enter or a game controller's
    Start goes on, as CONTINUE does; RESTART starts the same game again (console_restart_game), QUIT GAME ends
    the games being played (console_quit_game) */
 static void run_pause(void)
 {
-	static uint32_t frozen[2][S32_VIDEO_MAX_WIDTH * S32_VIDEO_HEIGHT];
+	static uint32_t frozen[SEATS][S32_VIDEO_MAX_WIDTH * S32_VIDEO_HEIGHT];
 	uint32_t held = actions_held;
 	int choice = CONSOLE_PAUSE_CONTINUE;
 
@@ -2574,9 +2873,9 @@ static void run_pause(void)
 	forces_hold();
 	if (audio)
 		SDL_PauseAudioStreamDevice(audio);
-	for (int screen = 0; screen < 2; screen++)
+	for (int screen = 0; screen < (four_screens() ? SEATS : 2); screen++)
 		last_frame(screen, frozen[screen], &pause_widths[screen]);
-	make_pause_picture(frozen, choice);
+	draw_pause(frozen, choice);
 	pause_shown = true;
 	show_screens();
 	for (;;)
@@ -2595,14 +2894,21 @@ static void run_pause(void)
 			do
 				choice = (choice + step) % CONSOLE_PAUSE_ITEMS;
 			while (choice == CONSOLE_PAUSE_RESTART && !console_can_restart());
-			make_pause_picture(frozen, choice);
+			draw_pause(frozen, choice);
 		}
 		if (pressed & ACTION_BIT(ACTION_ACCEPT))
 		{
+#ifdef ORUNNERS_FOUR_PLAYERS
+			if (choice == CONSOLE_PAUSE_RESTART)
+				four_players_restart();
+			else if (choice == CONSOLE_PAUSE_QUIT)
+				four_players_quit();
+#else
 			if (choice == CONSOLE_PAUSE_RESTART)
 				console_restart_game();
 			else if (choice == CONSOLE_PAUSE_QUIT)
 				console_quit_game();
+#endif
 			break;
 		}
 		if (pressed & (PAUSE_BIT | ACTION_BIT(ACTION_BACK)))
@@ -2732,6 +3038,9 @@ static void log_device(void)
 /* The frames' pace goes to the log only where it is asked for: with --pace, or a file pace.txt beside the log
    (a line every 300 frames is a write to the card while the game runs, which can hold a frame) */
 static bool pace_logged;
+#ifdef ORUNNERS_FOUR_PLAYERS
+static int pace_second;    /* the frames of the second machine's line due (four_players_log_pace) */
+#endif
 
 static void pace_asked(const char *folder)
 {
@@ -2781,6 +3090,9 @@ static void log_pace(bool work_done)
 		fprintf(stderr, "  %u of 300 frames not drawn; sound queued %u bytes\n", frames_skipped,
 			audio ? (unsigned)SDL_GetAudioStreamQueued(audio) : 0u);
 		frames_skipped = 0;
+#endif
+#ifdef ORUNNERS_FOUR_PLAYERS
+		pace_second = pace_frames;    /* (its line once the second machine's frame is over) */
 #endif
 		fflush(stderr);    /* (not to the card at once: a write to it would hold a frame) */
 		pace_start = now;
@@ -2834,6 +3146,28 @@ static uint64_t middle_measure(uint64_t *means, int count)
 	return means[count / 2];
 }
 
+#ifdef FOUR_ON_GPU
+/* Towards the frames mixed on the GPU, or by the CPU: there once the sprite buffers of that side are whole (both sides
+   draw the sprites until then) */
+static void go_to_side(bool gpu)
+{
+	const bool *const whole = gpu ? gpu_sprites_whole : cpu_sprites_whole;
+
+	if (gpu && !open_gpu_mixer())
+	{
+		gpu_for_four = false;
+		return;
+	}
+	sprites_on_both = gpu_mixer != gpu && gpu_sprites && !(whole[0] && whole[1]);
+	if (gpu_mixer == gpu || sprites_on_both)
+		return;
+	gpu_mixer = gpu;
+	gpu_trial = gpu ? GPU_TRIAL * SEATS : 0;
+	if (!gpu)
+		s32_video_sprite_ops_done();
+}
+#endif
+
 /* Each frame's end: where the GPU mixes the frames and WATCH_SLOW measures in a row are under 60 a second (by 3 in
    100), the CPU mixes them, as with --cpu-mixer, and is measured the same; it goes on with them if it keeps the pace or
    is quicker than the GPU was (by 5 in 100), else the GPU has them back. Once a run: it is not looked at again */
@@ -2851,6 +3185,20 @@ static void watch_pace(void)
 	const bool stopped = last == 0 || taken > frequency / 4;    /* (the pause, the app in the background, a load) */
 	uint64_t mean = 0;
 
+#ifdef FOUR_ON_GPU
+	/* one and two players', and four's once it is known who mixes them; the watch starts with the first four's */
+	if (!four_screens() || step == WATCH_DONE || (step == WATCH_GPU && !gpu_mixer))
+	{
+		if (gpu_mixer != (four_screens() && gpu_for_four) || sprites_on_both)
+			go_to_side(four_screens() && gpu_for_four);
+		if (step != WATCH_DONE)
+			step = four_screens() && !gpu_for_four ? WATCH_DONE : WATCH_GPU;
+		frames = 0;
+		measured = 0;
+		last = 0;
+		return;
+	}
+#endif
 	if (step == WATCH_DONE)
 		return;
 	last = now;
@@ -2907,6 +3255,9 @@ static void watch_pace(void)
 				fprintf(stderr, "gl: %.1f frames a second with the CPU mixing them, %.1f with the GPU: the CPU mixes them "
 					"from here on, as with --cpu-mixer\n", (double)frequency / (double)mean,
 					(double)frequency / (double)gpu_time);
+#ifdef FOUR_ON_GPU
+				gpu_for_four = false;
+#endif
 				step = WATCH_DONE;
 			}
 			else
@@ -2955,6 +3306,9 @@ static void on_frame_done(void)
 	const uint64_t frame = program_frames() - 1;
 	size_t count;
 	const int16_t *mix;
+#ifdef ORUNNERS_FOUR_PLAYERS
+	static int16_t both_mix[4096];    /* the two machines' */
+#endif
 
 	if (frame == 0)
 		first_frame_done = SDL_GetPerformanceCounter();    /* (the pace VSYNC's log gives) */
@@ -2970,6 +3324,15 @@ static void on_frame_done(void)
 		s32_board.time_passes(s32_board.cycles);
 	sound_end_frame(s32_board.cycles);
 	mix = sound_frame_mix(&count);
+#ifdef ORUNNERS_FOUR_PLAYERS
+	four_players_frame_over();    /* (the second machine's too, its sound with it) */
+	if (four_screens() && mix && count <= sizeof(both_mix) / sizeof(both_mix[0]) / 2)
+	{
+		memcpy(both_mix, mix, count * 2 * sizeof(int16_t));
+		four_players_add_sound(both_mix, count);
+		mix = both_mix;
+	}
+#endif
 #ifdef ORUNNERS_CONSOLE
 	if (console_window_settings.volume != 5 && mix)
 	{
@@ -3003,9 +3366,25 @@ static void on_frame_done(void)
 
 	/* the controllers' forces: a racing wheel's spring, the cabinet's wheel motor as each seat's output port D has
 	   it, and the console's tyres sliding (forces.c) */
-	for (int player = 0; player < PLAYERS; player++)
-		forces_frame(player, controllers[player], CENTRING, VIBRATION,
-			(s32_board.outputs[player][0] & WHEEL_MOTOR) != 0, TYRE_SLIP, TYRES_SLIDING(player));
+	for (int seat = 0; seat < SEATS; seat++)
+	{
+		const int player = seat_controller(seat);
+		bool motor = false, sliding = false;
+
+		if (seat < PLAYERS)
+		{
+			motor = (s32_board.outputs[seat][0] & WHEEL_MOTOR) != 0;
+			sliding = TYRES_SLIDING(seat);
+		}
+#ifdef ORUNNERS_FOUR_PLAYERS
+		else if (four_screens())
+		{
+			motor = four_players_second()->wheel_motor(seat - PLAYERS);
+			sliding = four_players_second()->tyres_sliding(seat - PLAYERS);
+		}
+#endif
+		forces_frame(player, controllers[player], CENTRING, VIBRATION, motor, TYRE_SLIP, sliding);
+	}
 #ifdef ORUNNERS_TOUCH
 	{
 		/* the phone itself, for the players on its touch controls (no game controller of theirs): STEERING's
@@ -3030,8 +3409,22 @@ static void on_frame_done(void)
 #endif
 	if (console_network_waiting())
 		run_network_wait();
+#ifdef ORUNNERS_FOUR_PLAYERS
+	four_players_link();
+#endif
 	if (pause_requested)
 		run_pause();
+#ifdef ORUNNERS_FOUR_PLAYERS
+	if (pace_second)
+		four_players_log_pace(pace_second);
+	pace_second = 0;
+	{
+		const second_machine_place place = { gpu_mixer && !video_hashes, gpu_layers, gpu_sprites, gpu_check || gpu_trial > 0 };
+
+		four_players_place(&place);
+	}
+	four_players_next_frame();
+#endif
 #endif
 	if (!fast)
 		wait_for_frame();
@@ -3512,6 +3905,9 @@ int main(int argc, char **argv)
 #endif
 	if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_GAMEPAD))
 		return fail("SDL could not start.", SDL_GetError());
+#ifdef ORUNNERS_FOUR_TEST
+	fast = test_pads_open();
+#endif
 	forces_start();    /* (a racing wheel's forces, where the system has SDL's haptic part) */
 #ifdef SDL_PLATFORM_IOS
 	SDL_AddEventWatch(ios_app_events, NULL);    /* (the background, as it comes: nothing drawn there) */
@@ -3581,7 +3977,9 @@ int main(int argc, char **argv)
 		if (!script)
 			return fail("The control script cannot be read.", error);
 	}
+#ifndef ORUNNERS_FOUR_TEST
 	fast = fast && script;
+#endif
 	hashes = open_hashes(hashes_path);
 	video_hashes = open_hashes(video_hashes_path);
 	sound_hashes = open_hashes(sound_hashes_path);
@@ -3741,6 +4139,9 @@ int main(int argc, char **argv)
 #endif
 		if (!loaded && (problem = pack || (assets_path && strstr(assets_path, ".assets")) ? assets_load_pack(found) : assets_load(found)) != NULL)
 			return fail("The game's assets cannot be read.", problem);
+#ifdef ORUNNERS_FOUR_PLAYERS
+		four_players_pack(found);
+#endif
 #if defined(ORUNNERS_CONSOLE) && !defined(ORUNNERS_HANDHELD)
 		if (!pack && !(assets_path && strstr(assets_path, ".assets")))
 		{
@@ -3780,7 +4181,7 @@ int main(int argc, char **argv)
 		SDL_GL_ResetAttributes();
 		window = SDL_CreateWindow(TITLE, 640, 480, SDL_WINDOW_FULLSCREEN);
 	}
-#elif defined(ORUNNERS_PACE_TEST)
+#elif defined(ORUNNERS_PACE_TEST) || defined(ORUNNERS_FOUR_TEST)
 	window = SDL_CreateWindow(TITLE, 1280, 720, 0);    /* (a device's game in a computer's window) */
 #elif defined(ORUNNERS_HANDHELD)
 	window = SDL_CreateWindow(TITLE, 640, 480, SDL_WINDOW_FULLSCREEN);    /* (SDL 3's full screen: the desktop's mode) */
@@ -3817,16 +4218,20 @@ int main(int argc, char **argv)
 #endif
 #ifdef __SWITCH__
 	/* The Switch's frames mixed by the CPU, as up to 1.4.5: its GPU, through devkitPro's Mesa, took 2.0.1's shaders
-	   at 99% and the game well under 60 frames a second (issue 81) */
+	   at 99% and the game well under 60 frames a second (issue 81); four screens' on the GPU while it keeps the pace
+	   (watch_pace) */
 	cpu_mixer = true;
 #endif
-	gpu_mixer = !cpu_mixer && gl_mixer_open(renderer);
-	gpu_layers = gpu_mixer && !cpu_layers && gl_mixer_draws_layers();
-	gpu_sprites = gpu_mixer && !cpu_sprites && gl_mixer_draws_sprites();
+	gpu_mixer = !cpu_mixer && open_gpu_mixer();
 	gpu_check = gpu_check && gpu_mixer;
-	if (gpu_mixer)
-		fprintf(stderr, "gl: the layers drawn %s, the sprites %s\n", gpu_layers ? "on the GPU" : "by the CPU",
-			gpu_sprites ? "on the GPU" : "by the CPU");
+#ifdef ORUNNERS_FOUR_TEST
+	gpu_check = gpu_check || test_pads_option("gpu-check");
+	cpu_layers = cpu_layers || test_pads_option("cpu-layers");
+	cpu_sprites = cpu_sprites || test_pads_option("cpu-sprites");
+#ifdef FOUR_ON_GPU
+	gpu_for_four = !test_pads_option("cpu-mixer");
+#endif
+#endif
 #ifdef ORUNNERS_TOUCH
 #ifdef SDL_PLATFORM_IOS
 	touch_open(renderer, SDL_GetBasePath() ? SDL_GetBasePath() : "");    /* (iOS's letters: in the app's bundle) */
@@ -3884,6 +4289,9 @@ int main(int argc, char **argv)
 	next_frame = SDL_GetPerformanceCounter();
 
 	program_run();
+#ifdef ORUNNERS_FOUR_PLAYERS
+	four_players_close();
+#endif
 
 	/* what the game keeps stays in memory while it runs and is written here, as it is left (and where Android
 	   sends it to the background): a write to the disk can take long enough to hold the picture and the sound */

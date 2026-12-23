@@ -2,15 +2,15 @@
  *    Name:        workers.c
  *    Description: threads that take bands of a frame's rows (workers.h): Windows' threads, POSIX threads, or
  *                 on the Switch libnx's, each on a core of its own
- *    Version:     0.1.0
+ *    Version:     0.1.1
  *    Created:     23-10-2026
- *    Modified:    23-10-2026
+ *    Modified:    23-12-2026
  *    Author:      Sebastian Toyos
  *
  *    license:BSD-3-Clause
- *    Each call is a new job: the threads wake, take their band (worker n the band n + 1; the caller band 0)
- *    and say they are done; the caller waits for all of them. Rows are split evenly, so the bands differ by
- *    one row at most.
+ *    Each call is a new job of some bands more than threads: the threads wake and, as the caller does, take one
+ *    after another till there are none left; the caller waits for those begun. Rows are split evenly, so the bands
+ *    differ by one row at most.
  */
 #include "s32/workers.h"
 
@@ -47,6 +47,7 @@ typedef pthread_cond_t pool_signal;
 #endif
 
 #define WORKERS_MOST 7
+#define BANDS_EACH   3    /* the bands of a job for each thread */
 
 static struct
 {
@@ -54,8 +55,10 @@ static struct
 	pool_lock lock;
 	pool_signal job_ready;
 	pool_signal job_done;
-	unsigned job;            /* the job's number: a worker takes each once */
-	int done;                /* workers done with it */
+	unsigned job;            /* the job's number: a worker looks at each once */
+	int bands;               /* its bands, those taken and those done */
+	int taken;
+	int done;
 	s32_rows_work work;
 	void *context;
 	int first;
@@ -65,61 +68,61 @@ static struct
 #endif
 } pool;
 
-/* Band 'band' of 'bands' of rows first..last */
-static void run_band(s32_rows_work work, void *context, int first, int last, int band, int bands)
+/* The job's bands, one after another while there are any left to take, with the pool locked. A thread takes the next
+   when it is free, and a band is waited for only once it is begun: a worker whose core has something else to do (on the
+   Switch a second machine's thread, which it does not interrupt) takes none, and holds nobody */
+static void take_bands(void)
 {
-	const int rows = last - first + 1;
-	const int from = first + rows * band / bands;
-	const int to = first + rows * (band + 1) / bands - 1;
+	while (pool.taken < pool.bands)
+	{
+		const s32_rows_work work = pool.work;
+		void *const context = pool.context;
+		const int rows = pool.last - pool.first + 1;
+		const int band = pool.taken++;
+		const int from = pool.first + rows * band / pool.bands;
+		const int to = pool.first + rows * (band + 1) / pool.bands - 1;
 
-	if (from <= to)
-		work(context, from, to);
+		UNLOCK(&pool.lock);
+		if (from <= to)
+			work(context, from, to);
+		LOCK(&pool.lock);
+		if (++pool.done == pool.bands)
+			WAKE(&pool.job_done);
+	}
 }
 
-static void worker_loop(int number)
+static void worker_loop(void)
 {
 	unsigned seen = 0;
 
+	LOCK(&pool.lock);
 	for (;;)
 	{
-		s32_rows_work work;
-		void *context;
-		int first, last;
-
-		LOCK(&pool.lock);
 		while (pool.job == seen)
 			WAIT(&pool.job_ready, &pool.lock);
 		seen = pool.job;
-		work = pool.work;
-		context = pool.context;
-		first = pool.first;
-		last = pool.last;
-		UNLOCK(&pool.lock);
-
-		run_band(work, context, first, last, number + 1, pool.count + 1);
-
-		LOCK(&pool.lock);
-		if (++pool.done == pool.count)
-			WAKE(&pool.job_done);
-		UNLOCK(&pool.lock);
+		take_bands();
 	}
 }
 
 #if defined(_WIN32)
-static DWORD WINAPI worker_entry(LPVOID number)
+static DWORD WINAPI worker_entry(LPVOID unused)
 {
-	worker_loop((int)(intptr_t)number);
+	(void)unused;
+	worker_loop();
 	return 0;
 }
 #elif defined(__SWITCH__)
-static void worker_entry(void *number)
+static void worker_entry(void *unused)
 {
-	worker_loop((int)(intptr_t)number);
+	(void)unused;
+	worker_loop();
 }
 #else
-static void *worker_entry(void *number)
+static void *worker_entry(void *unused)
 {
-	worker_loop((int)(intptr_t)number);
+	(void)unused;
+	worker_loop();
 	return NULL;
 }
 #endif
@@ -146,20 +149,21 @@ void s32_workers_start(int count)
 	for (int number = 0; number < count; number++)
 	{
 #if defined(_WIN32)
-		HANDLE thread = CreateThread(NULL, 0, worker_entry, (LPVOID)(intptr_t)number, 0, NULL);
+		HANDLE thread = CreateThread(NULL, 0, worker_entry, NULL, 0, NULL);
 
 		if (!thread)
 			break;
 		CloseHandle(thread);
 #elif defined(__SWITCH__)
-		/* (an application has cores 0 to 2 and runs on 0: the workers on 1 and 2) */
-		if (R_FAILED(threadCreate(&pool.threads[number], worker_entry, (void *)(intptr_t)number, NULL, 0x10000,
-			0x2C, 1 + number % 2)) || R_FAILED(threadStart(&pool.threads[number])))
+		/* (an application has cores 0 to 2: the workers on the two after the caller's, which is 0 but for a second
+		   machine's thread) */
+		if (R_FAILED(threadCreate(&pool.threads[number], worker_entry, NULL, NULL, 0x10000, 0x2C,
+			(int)(svcGetCurrentProcessorNumber() + 1 + (u32)number) % 3)) || R_FAILED(threadStart(&pool.threads[number])))
 			break;
 #else
 		pthread_t thread;
 
-		if (pthread_create(&thread, NULL, worker_entry, (void *)(intptr_t)number) != 0)
+		if (pthread_create(&thread, NULL, worker_entry, NULL) != 0)
 			break;
 		pthread_detach(thread);
 #endif
@@ -184,15 +188,13 @@ void s32_workers_rows(s32_rows_work work, void *context, int first, int last)
 	pool.context = context;
 	pool.first = first;
 	pool.last = last;
+	pool.bands = BANDS_EACH * (pool.count + 1);
+	pool.taken = 0;
 	pool.done = 0;
 	pool.job++;
 	WAKE_ALL(&pool.job_ready);
-	UNLOCK(&pool.lock);
-
-	run_band(work, context, first, last, 0, pool.count + 1);
-
-	LOCK(&pool.lock);
-	while (pool.done < pool.count)
+	take_bands();
+	while (pool.done < pool.bands)
 		WAIT(&pool.job_done, &pool.lock);
 	UNLOCK(&pool.lock);
 }

@@ -2,9 +2,9 @@
  *    Name:        workers.h
  *    Description: the frame's rows shared among threads: the video draws each layer, and mixes them, a band
  *                 of rows on each, the same pixels one thread draws
- *    Version:     0.1.0
+ *    Version:     0.1.1
  *    Created:     23-10-2026
- *    Modified:    23-10-2026
+ *    Modified:    23-12-2026
  *    Author:      Sebastian Toyos
  *
  *    license:BSD-3-Clause
@@ -28,8 +28,8 @@ void s32_workers_start(int count);
 /* The threads started */
 int s32_workers_count(void);
 
-/* 'work' over rows 'first' to 'last': a band for each thread and one for the caller, which returns when
-   every band is done */
+/* 'work' over rows 'first' to 'last', in bands that the threads and the caller take as they are free: it returns
+   when every band is done */
 void s32_workers_rows(s32_rows_work work, void *context, int first, int last);
 
 #ifdef __cplusplus

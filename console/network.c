@@ -2,9 +2,9 @@
  *    Name:        network.c
  *    Description: the network game: rooms (HOST, JOIN) of up to four devices, each one of the arcade's linked
  *                 cabinets in the room's races, over arcade-lan's linked game (lan/)
- *    Version:     0.2.4
+ *    Version:     0.2.5
  *    Created:     30-10-2026
- *    Modified:    22-12-2026
+ *    Modified:    23-12-2026
  *    Author:      Sebastian Toyos
  *
  *    license:BSD-3-Clause
@@ -37,7 +37,7 @@
 #define BEACON_PORT         27720      /* where the rooms' beacons go, every device's on the network */
 #define MACHINES            4          /* the link's cabinets */
 #define SLOTS               8          /* their seats, the race records */
-#define RECORD_BYTES        0x70u      /* of a race record, those the link carries */
+#define RECORD_BYTES        (CONSOLE_LINK_RECORDS / 2u)      /* of a race record, those the link carries */
 #define RECORD_SIZE         0x80u
 #define ENTRIES_CUT         0x28u      /* race_entries_update's entry_frames once every player is in */
 #define ENTRY_HELD_MOST     60u        /* frames the next entry waits for the devices to see the last (hold_entries) */
@@ -80,6 +80,7 @@ static struct
 	uint8_t entry_serial;      /* the last entry of the races (machine 1's record), */
 	uint32_t entry_frame;      /* and the frame it came (hold_entries) */
 	bool waiting;              /* a race waits for a device unheard */
+	bool own_link;             /* linked with this device's own second machine (console_link_start), not the network */
 } net;
 
 static int players_wanted = 1;    /* NETWORK > PLAYERS */
@@ -572,11 +573,18 @@ static bool open_lan(void)
 	return true;
 }
 
+/* Everyone in: the entries closed soon after (machine 1, player 0's record) */
+static void close_entries(void)
+{
+	if (net.machine == 1 && RACE(RACE_1)->entry_frames > ENTRIES_CUT && SCREEN(SCREEN_1)->entrant_count >= net.players)
+		RACE(RACE_1)->entry_frames = ENTRIES_CUT;
+}
+
 void console_network_frame(void)
 {
 	bool silent = false;
 
-	if (!net.lan && !net.linked)
+	if ((!net.lan && !net.linked) || net.own_link)
 		return;
 	net.frame++;
 	if (net.lan)
@@ -596,9 +604,7 @@ void console_network_frame(void)
 	{
 		silent = take_blocks();
 		publish();
-		/* everyone in: the entries closed soon after (machine 1, player 0's record) */
-		if (net.machine == 1 && RACE(RACE_1)->entry_frames > ENTRIES_CUT && SCREEN(SCREEN_1)->entrant_count >= net.players)
-			RACE(RACE_1)->entry_frames = ENTRIES_CUT;
+		close_entries();
 	}
 	net.waiting = carry_link() || (silent && busy());
 	if (!net.lan && net.linked && !busy())
@@ -613,6 +619,55 @@ bool console_network_waiting(void)
 bool console_network_open(void)
 {
 	return net.lan != NULL || net.linked;
+}
+
+/* ---- three or four players on one device ---- */
+
+/* Two machines in the one program (ports/sdl/four_players.c), each with its two seats, linked as two of the
+   arcade's cabinets: what the network's blocks carry goes from one to the other in memory, each frame of both, so
+   that nothing is lost, late or unheard, and neither machine is ever gone */
+void console_link_start(int machine, int players, int seats)
+{
+	net.players = players;
+	memset(net.link_ids, 0, sizeof(net.link_ids));
+	link_set_up(machine, 2);
+	net.own_link = true;
+	net.start_pending = seats;
+}
+
+void console_link_records(uint8_t records[CONSOLE_LINK_RECORDS])
+{
+	memcpy(records, RACE(RACE_1), RECORD_BYTES);
+	memcpy(records + RECORD_BYTES, RACE(RACE_2), RECORD_BYTES);
+}
+
+void console_link_take(const uint8_t records[CONSOLE_LINK_RECORDS])
+{
+	const int first = net.machine == 1 ? 2 : 0;    /* (the other machine's seats) */
+
+	net.frame++;
+	memcpy(net.slots[first], records, RECORD_BYTES);
+	memcpy(net.slots[first + 1], records + RECORD_BYTES, RECORD_BYTES);
+	close_entries();
+}
+
+bool console_link_playing(void)
+{
+	return net.start_pending != 0 || busy();
+}
+
+void console_link_end(void)
+{
+	if (!net.own_link)
+		return;
+	link_end();
+	net.own_link = false;
+	net.start_pending = 0;
+}
+
+bool console_link_on(void)
+{
+	return net.own_link;
 }
 
 /* ---- the menu's ---- */

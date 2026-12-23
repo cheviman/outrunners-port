@@ -1,7 +1,7 @@
 /**
  *    Name:        gl_mixer.c
  *    Description: a screen's frame mixed on the GPU (gl_mixer.h)
- *    Version:     0.1.7
+ *    Version:     0.1.8
  *    Created:     19-12-2026
  *    Modified:    23-12-2026
  *    Author:      Sebastian Toyos
@@ -84,6 +84,42 @@ enum { TILES_ACROSS = 128, TILES_SLICE = TILES_ACROSS * TILES_ACROSS, TILES_SIDE
 
 /* ---- the shader ---- */
 
+/* What the shaders multiply that is no power of two. On the Switch (SLOW_PRODUCTS) with floating point: devkitPro's
+   Mesa makes a product of whole numbers an instruction (IMUL) that Eden does not have, and that may be part of issue 81.
+   Exact: 'a' has 13 bits at the most and goes with 11 of b's at a time, so that no part passes a float's 24, and the
+   parts add up in 32 bits as the product does; a quotient's numerator, a half over a whole number, is never so near
+   the next one that a division's last bit counts */
+#define PRODUCTS \
+	"#ifdef SLOW_PRODUCTS\n" \
+	"uint times(uint a, uint b)\n" \
+	"{\n" \
+	"	float f = float(a);\n" \
+	"	return uint(f * float(b & 2047u)) + (uint(f * float((b >> 11u) & 2047u)) << 11u)\n" \
+	"		+ (uint(f * float(b >> 22u)) << 22u);\n" \
+	"}\n" \
+	"ivec3 scaled(ivec3 a, int b)\n" \
+	"{\n" \
+	"	return ivec3(vec3(a) * float(b));\n" \
+	"}\n" \
+	"ivec3 shared_out(ivec3 a, int parts)\n" \
+	"{\n" \
+	"	return ivec3(floor((vec3(a) + 0.5) / float(parts)));\n" \
+	"}\n" \
+	"#else\n" \
+	"uint times(uint a, uint b)\n" \
+	"{\n" \
+	"	return a * b;\n" \
+	"}\n" \
+	"ivec3 scaled(ivec3 a, int b)\n" \
+	"{\n" \
+	"	return a * b;\n" \
+	"}\n" \
+	"ivec3 shared_out(ivec3 a, int parts)\n" \
+	"{\n" \
+	"	return a / parts;\n" \
+	"}\n" \
+	"#endif\n"
+
 static const char vertex_source[] =
 	"in vec2 corner;\n"
 	"void main()\n"
@@ -95,6 +131,7 @@ static const char vertex_source[] =
    rectangle's corner in the texture (its first row at the texture's row 'place.y': a framebuffer's rows go
    up from its first), 'first' the frame's column at its left */
 static const char fragment_source[] =
+	PRODUCTS
 	"uniform usampler2DArray layers;\n"
 	"uniform usampler2DArray marks;\n"
 	"uniform usampler2DArray shadows;\n"
@@ -150,9 +187,10 @@ static const char fragment_source[] =
 	"int top_layer(int start, bool before, out int pixel, inout int shadow)\n"
 	"{\n"
 	"	pixel = 0;\n"
-	"	for (int k = start; k < 8; k++)\n"
+	"	int order = order_here >> (start + start + start);\n"
+	"	for (int k = start; k < 8; k++, order >>= 3)\n"
 	"	{\n"
-	"		int index = (order_here >> (3 * k)) & 7;\n"
+	"		int index = order & 7;\n"
 	"		if (index != 6)\n"
 	"		{\n"
 	"			pixel = layer_pixel(index, before) & 0x1fff;\n"
@@ -187,7 +225,8 @@ static const char fragment_source[] =
 	/* a / parts as C has it: towards 0 */
 	"ivec3 divided(ivec3 a, int parts)\n"
 	"{\n"
-	"	return sign(a) * (abs(a) / parts);\n"
+	"	ivec3 size = shared_out(abs(a), parts);\n"
+	"	return ivec3(a.x < 0 ? -size.x : size.x, a.y < 0 ? -size.y : size.y, a.z < 0 ? -size.z : size.z);\n"
 	"}\n"
 	"void main()\n"
 	"{\n"
@@ -223,7 +262,7 @@ static const char fragment_source[] =
 	"		if (layer_of(old) == fade.x || layer_of(top) == fade.x)\n"
 	"		{\n"
 	"			int old_value = colour_at(layer_of(old) == fade.x ? 2 : screen, palette_index(old, old_pixel));\n"
-	"			rgb = divided(rgb * (fade.z - fade.y) + channels(old_value, old) * fade.y, fade.z);\n"
+	"			rgb = divided(scaled(rgb, fade.z - fade.y) + scaled(channels(old_value, old), fade.y), fade.z);\n"
 	"		}\n"
 	"	}\n"
 	"	if (blend_of(top) != 0)\n"
@@ -232,8 +271,8 @@ static const char fragment_source[] =
 	"		uvec4 second = entry_at(top_layer(k + 1, false, below, shadow));\n"
 	"		if (((blend_of(top) >> layer_of(second)) & 1) != 0\n"
 	"			&& (layer_of(second) != 6 || ((int(top.y) >> group) & 1) != 0))\n"
-	"			rgb = (rgb * (7 - blend_factor)\n"
-	"				+ channels(colour_at(screen, palette_index(second, below)), second) * (blend_factor + 1)) >> 3;\n"
+	"			rgb = (scaled(rgb, 7 - blend_factor)\n"
+	"				+ scaled(channels(colour_at(screen, palette_index(second, below)), second), blend_factor + 1)) >> 3;\n"
 	"	}\n"
 	"	if ((marked & 2) != 0)\n"
 	"	{\n"
@@ -254,6 +293,7 @@ static const char fragment_source[] =
    layer's slice (runtime/include/s32/video.h's s32_layer_rows); the frame's first column is its left edge, and
    'right' its last */
 static const char layer_source[] =
+	PRODUCTS
 	"uniform usampler2DArray video_ram;\n"
 	"uniform usampler2DArray tiles;\n"
 	"uniform usampler2DArray records;\n"
@@ -334,8 +374,9 @@ static const char layer_source[] =
 	"		}\n"
 	"		if (shown && kind == 2u)\n"
 	"		{\n"
-	"			uint source = (record.x + record.y * uint(x - side)) >> (record.z >> 24u);\n"
-	"			uint page = (record.z >> (((source >> 9u) & 1u) * 7u)) & 127u;\n"
+	"			uint steps = x >= side ? times(uint(x - side), record.y) : 0u - times(uint(side - x), record.y);\n"
+	"			uint source = (record.x + steps) >> (record.z >> 24u);\n"
+	"			uint page = (record.z >> ((source & 512u) != 0u ? 7u : 0u)) & 127u;\n"
 	"			pixel = page_pixel(page, (record.z >> 14u) & 3u, (record.z >> 16u) & 255u, source & 511u);\n"
 	"		}\n"
 	"		else if (shown)\n"
@@ -390,6 +431,7 @@ static const char sprite_source[] =
 	"#else\n"
 	"#define OUTPUT(n) out\n"
 	"#endif\n"
+	PRODUCTS
 	"uniform usampler2DArray sprite_rom;\n"
 	"uniform usampler2DArray sprite_ram;\n"
 	"uniform int ram_slice;\n"
@@ -452,9 +494,9 @@ static const char sprite_source[] =
 	"	if (column < 0 || column >= columns || row < 0 || row >= rows)\n"
 	"		discard;\n"
 	/* the zooms' steps, 16.16, up to the pixel: column * x_zoom >> 16 in 32 bits */
-	"	uint steps_across = uint(column) * (r1.x >> 16u) + ((uint(column) * (r1.x & 0xffffu)) >> 16u);\n"
-	"	uint steps_down = uint(row) * (r1.y >> 16u) + ((uint(row) * (r1.y & 0xffffu)) >> 16u);\n"
-	"	uint address = r1.z + r2.x * steps_down;\n"
+	"	uint steps_across = times(uint(column), r1.x >> 16u) + (times(uint(column), r1.x & 0xffffu) >> 16u);\n"
+	"	uint steps_down = times(uint(row), r1.y >> 16u) + (times(uint(row), r1.y & 0xffffu) >> 16u);\n"
+	"	uint address = r1.z + times(r2.x, steps_down);\n"
 	"	uint bits = bits8 ? 8u : 4u;\n"
 	"	uint pens_shift = bits8 ? 2u : 3u;\n"
 	"	uint pen_mask = (1u << bits) - 1u;\n"
@@ -475,7 +517,7 @@ static const char sprite_source[] =
 	"					discard;\n"
 	"	}\n"
 	"	uint word = graphics(from_ram, r1.w, address + word_number);\n"
-	"	uint pen = (word >> (32u - bits * (index + 1u))) & pen_mask;\n"
+	"	uint pen = (word >> (32u - ((index + 1u) << (bits8 ? 3u : 2u)))) & pen_mask;\n"
 	"	if (pen == ((index == 0u || index == last_pen) ? end_pen : 0u))\n"
 	"		discard;\n"
 	"	uint pixel;\n"
@@ -514,6 +556,19 @@ static const char overlay_source[] =
 
 static const GLfloat rectangle_corners[] = { -1.0f, -1.0f, 1.0f, -1.0f, -1.0f, 1.0f, 1.0f, 1.0f };
 
+/* A machine's own textures and what they hold: a port with two (three and four players on one device,
+   four_players.c) draws both machines' screens, whose tiles, sprite ROM and pictures over the frame are the same */
+typedef struct machine_textures
+{
+	bool made;
+	GLuint textures[TEXTURES];
+	bool layers_up;
+	uint32_t layers_frame;          /* the frame whose layers are up */
+	uint16_t empty_rows[HEIGHT];    /* the layers empty in each row, a bit each */
+	int sprite_rows;                /* the sprites' texture's rows, and the copies of sprite RAM's slices */
+	int ram_slices;
+} machine_textures;
+
 static struct
 {
 	bool tried;
@@ -521,10 +576,11 @@ static struct
 	bool swap_red_blue;    /* (SDL's GLES 2 keeps an ARGB texture's bytes as RGBA, its own shader swapping them) */
 	GLuint program;
 	GLuint framebuffer;
-	GLuint textures[TEXTURES];
+	machine_textures machines[GL_MIXER_MACHINES];
+	int machine;           /* the one whose screens are drawn now, and where its sprites are written down */
+	const s32_sprite_ops *(*sprite_ops)(void);
+	void (*sprite_ops_done)(void);
 	GLuint checked;        /* the window's texture the framebuffer was found complete with */
-	bool layers_up;
-	uint32_t layers_frame; /* the frame whose layers are up */
 	GLint place, first, screen, last_column, flips, group_shift, group_mask, shadow_mask, sprite_bits, shadow_pen,
 		blend_factor, offsets, fade, extra_used, swap;
 	bool draws_layers;     /* the layers' shader built, and the tiles' texture within GL's sizes */
@@ -537,20 +593,30 @@ static struct
 	GLuint sprite_program, sprite_framebuffer;
 	GLint ram_slice, ends_slice;
 	int rom_slices;        /* the sprite ROM's slices of words, before those of its rows' ends */
-	uint16_t empty_rows[HEIGHT];        /* the layers empty in each row, a bit each */
 	void (GL_API *colour_mask)(GLuint number, GLboolean red, GLboolean green, GLboolean blue, GLboolean alpha);
 	bool sprites_checked;  /* the sprites' framebuffer found complete */
 	uint32_t (*sprite_word)(uint32_t place);    /* the sprite ROM up, and its banks */
 	uint32_t sprite_banks;
 	const uint8_t *const *sprite_tiles;         /* (the graphics the ROM went up with) */
-	int sprite_rows;       /* the sprites' texture's rows, and the copies of sprite RAM's slices */
-	int ram_slices;
 	GLfloat *corners;      /* the sprites' rectangles, 6 corners of x, y and the sprite's number each */
 	size_t corner_room;
 	GLint sprite_buffer, shadowed;
 	GLuint overlay_program;    /* the pictures over the frame's shader (0: not built) */
 	GLint overlay_place, overlay_swap;
 } gl;
+
+static machine_textures *own(void)
+{
+	return &gl.machines[gl.machine];
+}
+
+/* A texture: the graphics' and the picture's the first machine's always, the others the machine's drawn now */
+static GLuint *texture_at(int number)
+{
+	const bool same = number == TEXTURE_TILES || number == TEXTURE_SPRITE_ROM || number == TEXTURE_OVERLAY;
+
+	return &gl.machines[same ? 0 : gl.machine].textures[number];
+}
 
 static GLuint compile(GLenum kind, const char *version, const char *source, const char *what)
 {
@@ -646,6 +712,43 @@ static GLuint make_array(int unit, GLint format, GLenum layout, GLenum type, int
 	return texture;
 }
 
+/* The machine's textures, but the graphics' (made with the first frame's), as it is first drawn */
+static void make_textures(void)
+{
+	if (own()->made)
+		return;
+	*texture_at(TEXTURE_LAYERS) = make_array(UNIT_LAYERS, GL_R16UI, GL_RED_INTEGER, GL_UNSIGNED_SHORT, WIDTH, HEIGHT,
+		LAYER_SLICES);
+	*texture_at(TEXTURE_MARKS) = make_array(UNIT_MARKS, GL_R8UI, GL_RED_INTEGER, GL_UNSIGNED_BYTE, WIDTH, HEIGHT,
+		SPRITE_BUFFERS);
+	*texture_at(TEXTURE_SHADOWS) = make_array(UNIT_SHADOWS, GL_R8UI, GL_RED_INTEGER, GL_UNSIGNED_BYTE, WIDTH, HEIGHT,
+		SPRITE_BUFFERS);
+	*texture_at(TEXTURE_EMPTY) = make_array(UNIT_EMPTY, GL_R16UI, GL_RED_INTEGER, GL_UNSIGNED_SHORT, HEIGHT, 1, 1);
+	*texture_at(TEXTURE_PALETTES) = make_array(UNIT_PALETTES, GL_R16UI, GL_RED_INTEGER, GL_UNSIGNED_SHORT, 128, 128,
+		PALETTE_SLICES);
+	*texture_at(TEXTURE_EXTRA_SET) = make_array(UNIT_EXTRA_SET, GL_R8UI, GL_RED_INTEGER, GL_UNSIGNED_BYTE, 128, 128,
+		SCREENS);
+	*texture_at(TEXTURE_ORDERS) = make_array(UNIT_ORDERS, GL_RGBA16UI, GL_RGBA_INTEGER, GL_UNSIGNED_SHORT, ORDER_WIDTH, 16,
+		SCREENS);
+	if (gl.layer_program)
+	{
+		*texture_at(TEXTURE_VIDEO_RAM) = make_array(UNIT_VIDEO_RAM, GL_R16UI, GL_RED_INTEGER, GL_UNSIGNED_SHORT, 256, 256, 1);
+		*texture_at(TEXTURE_RECORDS) = make_array(UNIT_RECORDS, GL_RGBA32UI, GL_RGBA_INTEGER, GL_UNSIGNED_INT, HEIGHT, 1,
+			ROW_SLICES);
+		*texture_at(TEXTURE_RUNS) = make_array(UNIT_RUNS, GL_R16UI, GL_RED_INTEGER, GL_UNSIGNED_SHORT, 16, HEIGHT,
+			ROW_SLICES);
+	}
+	if (gl.sprite_program)
+	{
+		*texture_at(TEXTURE_SPRITE_RAM) = make_array(UNIT_SPRITE_RAM, GL_R32UI, GL_RED_INTEGER, GL_UNSIGNED_INT, 256, 128, 1);
+		own()->ram_slices = 1;
+		*texture_at(TEXTURE_SPRITES) = make_array(UNIT_SPRITES, GL_RGBA32UI, GL_RGBA_INTEGER, GL_UNSIGNED_INT,
+			SPRITES_ACROSS * 8, 64, 1);
+		own()->sprite_rows = 64;
+	}
+	own()->made = true;
+}
+
 static const char *const sprite_outputs[] = { "pixel_out", "marks_out", "shadow_out", NULL };
 
 bool gl_mixer_open(SDL_Renderer *renderer)
@@ -654,10 +757,16 @@ bool gl_mixer_open(SDL_Renderer *renderer)
 		"#version 300 es\n"
 		"precision highp float;\n"
 		"precision highp int;\n"
-		"precision highp usampler2DArray;\n";
+		"precision highp usampler2DArray;\n"
+#ifdef __SWITCH__
+		"#define SLOW_PRODUCTS\n"
+#endif
+		;
 	const char *const name = SDL_GetRendererName(renderer);
 	const bool es = name && strcmp(name, "opengles2") == 0;
-	const char *const version = es ? es_version : "#version 130\n";
+	/* (SLOW_PRODUCTS in the environment: the Switch's products, for --gpu-check on a computer) */
+	const char *const version = es ? es_version
+		: (SDL_getenv("SLOW_PRODUCTS") ? "#version 130\n#define SLOW_PRODUCTS\n" : "#version 130\n");
 	GLint program = 0, active = 0, most_size = 0, most_slices = 0;
 
 	if (gl.tried)
@@ -708,20 +817,6 @@ bool gl_mixer_open(SDL_Renderer *renderer)
 	glUniform1i(glGetUniformLocation(gl.program, "shadows"), UNIT_SHADOWS);
 	gl.sprite_buffer = glGetUniformLocation(gl.program, "sprite_buffer");
 	gl.shadowed = glGetUniformLocation(gl.program, "shadowed");
-	gl.textures[TEXTURE_LAYERS] = make_array(UNIT_LAYERS, GL_R16UI, GL_RED_INTEGER, GL_UNSIGNED_SHORT, WIDTH, HEIGHT,
-		LAYER_SLICES);
-	gl.textures[TEXTURE_MARKS] = make_array(UNIT_MARKS, GL_R8UI, GL_RED_INTEGER, GL_UNSIGNED_BYTE, WIDTH, HEIGHT,
-		SPRITE_BUFFERS);
-	gl.textures[TEXTURE_SHADOWS] = make_array(UNIT_SHADOWS, GL_R8UI, GL_RED_INTEGER, GL_UNSIGNED_BYTE, WIDTH, HEIGHT,
-		SPRITE_BUFFERS);
-	gl.textures[TEXTURE_EMPTY] = make_array(UNIT_EMPTY, GL_R16UI, GL_RED_INTEGER, GL_UNSIGNED_SHORT, HEIGHT, 1, 1);
-	gl.textures[TEXTURE_PALETTES] = make_array(UNIT_PALETTES, GL_R16UI, GL_RED_INTEGER, GL_UNSIGNED_SHORT, 128, 128,
-		PALETTE_SLICES);
-	gl.textures[TEXTURE_EXTRA_SET] = make_array(UNIT_EXTRA_SET, GL_R8UI, GL_RED_INTEGER, GL_UNSIGNED_BYTE, 128, 128,
-		SCREENS);
-	gl.textures[TEXTURE_ORDERS] = make_array(UNIT_ORDERS, GL_RGBA16UI, GL_RGBA_INTEGER, GL_UNSIGNED_SHORT, ORDER_WIDTH, 16,
-		SCREENS);
-
 	/* the layers' shader, and its textures but the tiles' (made with the first frame's tiles) */
 	glGetIntegerv(GL_MAX_TEXTURE_SIZE, &most_size);
 	glGetIntegerv(GL_MAX_ARRAY_TEXTURE_LAYERS, &most_slices);
@@ -736,11 +831,6 @@ bool gl_mixer_open(SDL_Renderer *renderer)
 		glUniform1i(glGetUniformLocation(gl.layer_program, "tiles"), UNIT_TILES);
 		glUniform1i(glGetUniformLocation(gl.layer_program, "records"), UNIT_RECORDS);
 		glUniform1i(glGetUniformLocation(gl.layer_program, "runs"), UNIT_RUNS);
-		gl.textures[TEXTURE_VIDEO_RAM] = make_array(UNIT_VIDEO_RAM, GL_R16UI, GL_RED_INTEGER, GL_UNSIGNED_SHORT, 256, 256, 1);
-		gl.textures[TEXTURE_RECORDS] = make_array(UNIT_RECORDS, GL_RGBA32UI, GL_RGBA_INTEGER, GL_UNSIGNED_INT, HEIGHT, 1,
-			ROW_SLICES);
-		gl.textures[TEXTURE_RUNS] = make_array(UNIT_RUNS, GL_R16UI, GL_RED_INTEGER, GL_UNSIGNED_SHORT, 16, HEIGHT,
-			ROW_SLICES);
 		gl.draws_layers = most_slices >= 2;    /* (the tiles' 0x8000, two slices) */
 	}
 	else
@@ -760,11 +850,6 @@ bool gl_mixer_open(SDL_Renderer *renderer)
 		glUniform1i(glGetUniformLocation(gl.sprite_program, "sprite_rom"), UNIT_SPRITE_ROM);
 		glUniform1i(glGetUniformLocation(gl.sprite_program, "sprite_ram"), UNIT_SPRITE_RAM);
 		glUniform1i(glGetUniformLocation(gl.sprite_program, "sprites"), UNIT_SPRITES);
-		gl.textures[TEXTURE_SPRITE_RAM] = make_array(UNIT_SPRITE_RAM, GL_R32UI, GL_RED_INTEGER, GL_UNSIGNED_INT, 256, 128, 1);
-		gl.ram_slices = 1;
-		gl.textures[TEXTURE_SPRITES] = make_array(UNIT_SPRITES, GL_RGBA32UI, GL_RGBA_INTEGER, GL_UNSIGNED_INT,
-			SPRITES_ACROSS * 8, 64, 1);
-		gl.sprite_rows = 64;
 		glGenFramebuffers(1, &gl.sprite_framebuffer);
 		gl.draws_sprites = true;
 	}
@@ -779,9 +864,12 @@ bool gl_mixer_open(SDL_Renderer *renderer)
 		gl.overlay_swap = glGetUniformLocation(gl.overlay_program, "swap_red_blue");
 		glUseProgram(gl.overlay_program);
 		glUniform1i(glGetUniformLocation(gl.overlay_program, "overlay"), UNIT_OVERLAY);
-		gl.textures[TEXTURE_OVERLAY] = make_array(UNIT_OVERLAY, GL_R32UI, GL_RED_INTEGER, GL_UNSIGNED_INT, WIDTH, HEIGHT, 1);
+		*texture_at(TEXTURE_OVERLAY) = make_array(UNIT_OVERLAY, GL_R32UI, GL_RED_INTEGER, GL_UNSIGNED_INT, WIDTH, HEIGHT, 1);
 	}
 	glGenFramebuffers(1, &gl.framebuffer);
+	gl.sprite_ops = s32_video_sprite_ops;
+	gl.sprite_ops_done = s32_video_sprite_ops_done;
+	make_textures();
 	glActiveTexture((GLenum)active);
 	glUseProgram((GLuint)program);
 	gl.swap_red_blue = es;
@@ -922,7 +1010,7 @@ static void upload(int texture, int y, int slice, int width, int height, GLenum 
 	const void *pixels)
 {
 	glActiveTexture(GL_TEXTURE0 + (GLenum)(UNIT_LAYERS + texture));
-	glBindTexture(GL_TEXTURE_2D_ARRAY, gl.textures[texture]);
+	glBindTexture(GL_TEXTURE_2D_ARRAY, *texture_at(texture));
 	glPixelStorei(GL_UNPACK_ROW_LENGTH, row);
 	glTexSubImage3D(GL_TEXTURE_2D_ARRAY, 0, 0, y, slice, width, height, 1, layout, type, pixels);
 }
@@ -937,7 +1025,7 @@ static bool upload_tiles(const s32_mixing *mixing)
 	GLint most = 0;
 	uint8_t *pens;
 
-	if (gl.tile_pens == mixing->tile_pens && gl.tiles_up == count)
+	if (gl.tiles_up == count && (gl.machine != 0 || gl.tile_pens == mixing->tile_pens))    /* (the other machines' the same) */
 		return true;
 	glGetIntegerv(GL_MAX_ARRAY_TEXTURE_LAYERS, &most);
 	if (!mixing->tile_pens || count < 1 || slices > most || !(pens = malloc((size_t)TILES_SIDE * TILES_SIDE)))
@@ -945,13 +1033,13 @@ static bool upload_tiles(const s32_mixing *mixing)
 		fprintf(stderr, "gl: the tiles' pens cannot go up (%u tiles)\n", (unsigned)count);
 		return false;
 	}
-	if (!gl.textures[TEXTURE_TILES])
-		gl.textures[TEXTURE_TILES] = make_array(UNIT_TILES, GL_R8UI, GL_RED_INTEGER, GL_UNSIGNED_BYTE, TILES_SIDE,
+	if (!*texture_at(TEXTURE_TILES))
+		*texture_at(TEXTURE_TILES) = make_array(UNIT_TILES, GL_R8UI, GL_RED_INTEGER, GL_UNSIGNED_BYTE, TILES_SIDE,
 			TILES_SIDE, slices);
 	else
 	{
 		glActiveTexture(GL_TEXTURE0 + UNIT_TILES);
-		glBindTexture(GL_TEXTURE_2D_ARRAY, gl.textures[TEXTURE_TILES]);
+		glBindTexture(GL_TEXTURE_2D_ARRAY, *texture_at(TEXTURE_TILES));
 		glTexImage3D(GL_TEXTURE_2D_ARRAY, 0, GL_R8UI, TILES_SIDE, TILES_SIDE, slices, 0, GL_RED_INTEGER, GL_UNSIGNED_BYTE,
 			NULL);
 	}
@@ -980,7 +1068,7 @@ static void bind_textures(void)
 	for (int texture_index = 0; texture_index < TEXTURES; texture_index++)
 	{
 		glActiveTexture(GL_TEXTURE0 + (GLenum)(UNIT_LAYERS + texture_index));
-		glBindTexture(GL_TEXTURE_2D_ARRAY, gl.textures[texture_index]);
+		glBindTexture(GL_TEXTURE_2D_ARRAY, *texture_at(texture_index));
 	}
 }
 
@@ -997,7 +1085,7 @@ static void begin_layers(const s32_mixing *mixing)
 static void keep_empty_rows(int slice, const bool *empty)
 {
 	for (int y = 0; y < HEIGHT; y++)
-		gl.empty_rows[y] = (uint16_t)((gl.empty_rows[y] & ~(1u << slice)) | (empty[y] ? 1u << slice : 0u));
+		own()->empty_rows[y] = (uint16_t)((own()->empty_rows[y] & ~(1u << slice)) | (empty[y] ? 1u << slice : 0u));
 }
 
 /* A described layer drawn into its slice of the layers, its rows up first: those of one run over the whole row
@@ -1014,7 +1102,7 @@ static bool draw_layer(int slice, const s32_layer_rows *rows, const s32_mixing *
 	upload(TEXTURE_RUNS, 0, slice, 16, HEIGHT, GL_RED_INTEGER, GL_UNSIGNED_SHORT, 0, rows->runs);
 	keep_empty_rows(slice, rows->empty);
 	glBindFramebuffer(GL_FRAMEBUFFER, gl.framebuffer);
-	glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, gl.textures[TEXTURE_LAYERS], 0, slice);
+	glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, *texture_at(TEXTURE_LAYERS), 0, slice);
 	if (!gl.slices_checked)
 	{
 		const GLenum status = glCheckFramebufferStatus(GL_FRAMEBUFFER);
@@ -1072,7 +1160,8 @@ static bool upload_sprite_rom(const s32_mixing *mixing)
 	GLint most = 0;
 	uint32_t *slice_words;    /* (a slice's words, then their rows' ends) */
 
-	if (gl.sprite_word == mixing->sprite_word && gl.sprite_banks == banks && gl.sprite_tiles == mixing->tile_pens)
+	if (gl.sprite_banks == banks && (gl.machine != 0
+		|| (gl.sprite_word == mixing->sprite_word && gl.sprite_tiles == mixing->tile_pens)))
 		return true;
 	glGetIntegerv(GL_MAX_ARRAY_TEXTURE_LAYERS, &most);
 	if (!mixing->sprite_word || slices > most || !(slice_words = malloc((size_t)ROM_SLICE * 3 / 2 * sizeof(uint32_t))))
@@ -1080,13 +1169,13 @@ static bool upload_sprite_rom(const s32_mixing *mixing)
 		fprintf(stderr, "gl: the sprite ROM cannot go up (%u banks)\n", (unsigned)banks);
 		return false;
 	}
-	if (!gl.textures[TEXTURE_SPRITE_ROM])
-		gl.textures[TEXTURE_SPRITE_ROM] = make_array(UNIT_SPRITE_ROM, GL_R32UI, GL_RED_INTEGER, GL_UNSIGNED_INT, ROM_SIDE,
+	if (!*texture_at(TEXTURE_SPRITE_ROM))
+		*texture_at(TEXTURE_SPRITE_ROM) = make_array(UNIT_SPRITE_ROM, GL_R32UI, GL_RED_INTEGER, GL_UNSIGNED_INT, ROM_SIDE,
 			ROM_SIDE, slices);
 	else
 	{
 		glActiveTexture(GL_TEXTURE0 + UNIT_SPRITE_ROM);
-		glBindTexture(GL_TEXTURE_2D_ARRAY, gl.textures[TEXTURE_SPRITE_ROM]);
+		glBindTexture(GL_TEXTURE_2D_ARRAY, *texture_at(TEXTURE_SPRITE_ROM));
 		glTexImage3D(GL_TEXTURE_2D_ARRAY, 0, GL_R32UI, ROM_SIDE, ROM_SIDE, slices, 0, GL_RED_INTEGER, GL_UNSIGNED_INT, NULL);
 	}
 	for (int slice = 0; slice < rom_slices; slice++)
@@ -1114,9 +1203,9 @@ static bool upload_sprite_rom(const s32_mixing *mixing)
 static bool attach_sprite_buffer(int buffer)
 {
 	glBindFramebuffer(GL_FRAMEBUFFER, gl.sprite_framebuffer);
-	glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, gl.textures[TEXTURE_LAYERS], 0, SLICE_SPRITES + buffer);
-	glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT1, gl.textures[TEXTURE_MARKS], 0, buffer);
-	glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT2, gl.textures[TEXTURE_SHADOWS], 0, buffer);
+	glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, *texture_at(TEXTURE_LAYERS), 0, SLICE_SPRITES + buffer);
+	glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT1, *texture_at(TEXTURE_MARKS), 0, buffer);
+	glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT2, *texture_at(TEXTURE_SHADOWS), 0, buffer);
 	if (!gl.sprites_checked)
 	{
 		const GLenum status = glCheckFramebufferStatus(GL_FRAMEBUFFER);
@@ -1139,10 +1228,10 @@ static bool upload_sprites(const s32_sprite_ops *ops, size_t sprite_count, size_
 	const int full_rows = (int)(sprite_count / SPRITES_ACROSS);
 	const int left = (int)(sprite_count % SPRITES_ACROSS);
 
-	if (rows > gl.sprite_rows)
+	if (rows > own()->sprite_rows)
 	{
 		GLint most = 0;
-		int grown = gl.sprite_rows;
+		int grown = own()->sprite_rows;
 
 		glGetIntegerv(GL_MAX_TEXTURE_SIZE, &most);
 		while (grown < rows)
@@ -1155,10 +1244,10 @@ static bool upload_sprites(const s32_sprite_ops *ops, size_t sprite_count, size_
 			return false;
 		}
 		glActiveTexture(GL_TEXTURE0 + UNIT_SPRITES);
-		glBindTexture(GL_TEXTURE_2D_ARRAY, gl.textures[TEXTURE_SPRITES]);
+		glBindTexture(GL_TEXTURE_2D_ARRAY, *texture_at(TEXTURE_SPRITES));
 		glTexImage3D(GL_TEXTURE_2D_ARRAY, 0, GL_RGBA32UI, SPRITES_ACROSS * 8, grown, 1, 0, GL_RGBA_INTEGER, GL_UNSIGNED_INT,
 			NULL);
-		gl.sprite_rows = grown;
+		own()->sprite_rows = grown;
 	}
 	if (full_rows)
 		upload(TEXTURE_SPRITES, 0, 0, SPRITES_ACROSS * 8, full_rows, GL_RGBA_INTEGER, GL_UNSIGNED_INT, 0, ops->sprites);
@@ -1167,7 +1256,7 @@ static bool upload_sprites(const s32_sprite_ops *ops, size_t sprite_count, size_
 			ops->sprites[(size_t)full_rows * SPRITES_ACROSS]);
 	if (ram_count)
 	{
-		if ((int)ram_count > gl.ram_slices)
+		if ((int)ram_count > own()->ram_slices)
 		{
 			GLint most = 0;
 
@@ -1178,10 +1267,10 @@ static bool upload_sprites(const s32_sprite_ops *ops, size_t sprite_count, size_
 				return false;
 			}
 			glActiveTexture(GL_TEXTURE0 + UNIT_SPRITE_RAM);
-			glBindTexture(GL_TEXTURE_2D_ARRAY, gl.textures[TEXTURE_SPRITE_RAM]);
+			glBindTexture(GL_TEXTURE_2D_ARRAY, *texture_at(TEXTURE_SPRITE_RAM));
 			glTexImage3D(GL_TEXTURE_2D_ARRAY, 0, GL_R32UI, 256, 128, (GLsizei)ram_count, 0, GL_RED_INTEGER, GL_UNSIGNED_INT,
 				NULL);
-			gl.ram_slices = (int)ram_count;
+			own()->ram_slices = (int)ram_count;
 		}
 		for (size_t ram = 0; ram < ram_count; ram++)
 			upload(TEXTURE_SPRITE_RAM, 0, (int)ram, 256, 128, GL_RED_INTEGER, GL_UNSIGNED_INT, 0, ops->rams[ram]);
@@ -1266,7 +1355,7 @@ static void write_kind(int kind)
 static bool draw_sprite_ops(const s32_mixing *mixing)
 {
 	static const GLenum all[3] = { GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1, GL_COLOR_ATTACHMENT2 };
-	const s32_sprite_ops *const ops = s32_video_sprite_ops();
+	const s32_sprite_ops *const ops = gl.sprite_ops();
 	size_t sprite_count = 0;
 	size_t ram_count = 0;
 	bool any_drawn = false;
@@ -1352,7 +1441,7 @@ static bool draw_sprite_ops(const s32_mixing *mixing)
 		}
 	}
 	glVertexAttribPointer(ATTRIBUTE_CORNER, 2, GL_FLOAT, GL_FALSE, 0, rectangle_corners);
-	s32_video_sprite_ops_done();
+	gl.sprite_ops_done();
 	return true;
 }
 
@@ -1366,7 +1455,7 @@ static bool upload_mixing(const s32_mixing *mixing)
 
 	glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
 	glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
-	if (!gl.layers_up || gl.layers_frame != mixing->frame)
+	if (!own()->layers_up || own()->layers_frame != mixing->frame)
 	{
 		bool described = false;
 
@@ -1384,7 +1473,7 @@ static bool upload_mixing(const s32_mixing *mixing)
 			if (mixing->empty[index])
 				keep_empty_rows(index, mixing->empty[index]);
 		}
-		gl.layers_up = false;
+		own()->layers_up = false;
 		if (described)
 		{
 			if (!gl.draws_layers || !upload_tiles(mixing))
@@ -1395,8 +1484,8 @@ static bool upload_mixing(const s32_mixing *mixing)
 				if (mixing->rows[index] && !draw_layer(index, mixing->rows[index], mixing))
 					return false;
 		}
-		gl.layers_up = true;
-		gl.layers_frame = mixing->frame;
+		own()->layers_up = true;
+		own()->layers_frame = mixing->frame;
 	}
 	if (mixing->fade_index >= 0)
 	{
@@ -1431,7 +1520,7 @@ static bool upload_mixing(const s32_mixing *mixing)
 			mixing->extra_palette);
 		upload(TEXTURE_EXTRA_SET, 0, screen, 128, 128, GL_RED_INTEGER, GL_UNSIGNED_BYTE, 0, mixing->extra_set);
 	}
-	upload(TEXTURE_EMPTY, 0, 0, HEIGHT, 1, GL_RED_INTEGER, GL_UNSIGNED_SHORT, 0, gl.empty_rows);
+	upload(TEXTURE_EMPTY, 0, 0, HEIGHT, 1, GL_RED_INTEGER, GL_UNSIGNED_SHORT, 0, own()->empty_rows);
 	for (int group = 0; group < 16; group++)
 	{
 		uint32_t list = 0;
@@ -1451,6 +1540,13 @@ static bool upload_mixing(const s32_mixing *mixing)
 	}
 	upload(TEXTURE_ORDERS, 0, screen, ORDER_WIDTH, 16, GL_RGBA_INTEGER, GL_UNSIGNED_SHORT, 0, orders);
 	return true;
+}
+
+void gl_mixer_machine(int machine, const s32_sprite_ops *(*sprite_ops)(void), void (*sprite_ops_done)(void))
+{
+	gl.machine = machine;
+	gl.sprite_ops = sprite_ops;
+	gl.sprite_ops_done = sprite_ops_done;
 }
 
 bool gl_mixer_draws_layers(void)
@@ -1477,6 +1573,7 @@ bool gl_mixer_draw(SDL_Renderer *renderer, SDL_Texture *texture, const SDL_Rect 
 	if (!number)
 		return false;
 	keep_state(&state);
+	make_textures();
 	glDisable(GL_SCISSOR_TEST);
 	glDisable(GL_BLEND);
 	glBindBuffer(GL_ARRAY_BUFFER, 0);
@@ -1588,7 +1685,7 @@ bool gl_mixer_overlay(SDL_Renderer *renderer, SDL_Texture *texture, const SDL_Re
 		return false;
 	}
 	glActiveTexture(GL_TEXTURE0 + UNIT_OVERLAY);
-	glBindTexture(GL_TEXTURE_2D_ARRAY, gl.textures[TEXTURE_OVERLAY]);
+	glBindTexture(GL_TEXTURE_2D_ARRAY, *texture_at(TEXTURE_OVERLAY));
 	if (!same)
 	{
 		/* (up again only when it changed: a page of CONTROLS stays the same for many frames) */

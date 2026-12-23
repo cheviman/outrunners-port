@@ -1,8 +1,8 @@
 # Name:        CMakeLists.txt
 # Description: build of the OutRunners runtime and its development tools
-# Version:     0.1.2
+# Version:     0.1.3
 # Created:     11-10-2026
-# Modified:    13-11-2026
+# Modified:    23-12-2026
 # Author:      Sebastian Toyos
 cmake_minimum_required(VERSION 3.20)
 project(outrunners VERSION 2.0.5 LANGUAGES C CXX)    # (the release's: OPTIONS shows it, the devices' packages carry it)
@@ -358,6 +358,20 @@ if(ORUNNERS_DECOMPILED AND ORUNNERS_SOUND_DECOMPILED)
 		if(ORUNNERS_PACE_TEST)
 			target_compile_definitions(orunners_game_console PUBLIC ORUNNERS_HANDHELD ORUNNERS_SCREEN_WIDE)
 			target_compile_definitions(outrunners PRIVATE ORUNNERS_PACE_TEST)
+		endif()
+		# another, Windows' alone: OutRunners as the Switch's build, its three or four players on one device
+		# (ports/sdl/four_players.c) with game controllers played from a file (ports/sdl/test_pads.c). The second
+		# machine is the same libraries in a DLL, whose variables are its own
+		option(ORUNNERS_FOUR_TEST "Build OutRunners as the Switch's, its players' controllers played from a file" OFF)
+		if(ORUNNERS_FOUR_TEST)
+			target_compile_definitions(orunners_game_console PUBLIC ORUNNERS_HANDHELD ORUNNERS_SCREEN_WIDE
+				ORUNNERS_TWO_PLAYERS ORUNNERS_SYSTEM_EXIT ORUNNERS_CONTROLS_PAGE ORUNNERS_FOUR_PLAYERS)
+			add_library(orunners_second SHARED ports/sdl/second_machine.c)
+			target_compile_definitions(orunners_second PRIVATE ORUNNERS_SECOND_COPY)
+			target_link_libraries(orunners_second PRIVATE orunners_game_console orunners_sound)
+			target_sources(outrunners PRIVATE ports/sdl/four_players.c ports/sdl/test_pads.c)
+			target_compile_definitions(outrunners PRIVATE ORUNNERS_FOUR_TEST)
+			target_link_libraries(outrunners PRIVATE orunners_second)
 		endif()
 		set_target_properties(outrunners PROPERTIES OUTPUT_NAME "OutRunners"
 			MACOSX_BUNDLE_BUNDLE_NAME "OutRunners" MACOSX_BUNDLE_GUI_IDENTIFIER io.github.cheviman.outrunners)

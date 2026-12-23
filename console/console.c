@@ -2,9 +2,9 @@
  *    Name:        console.c
  *    Description: the console build's own versions of the game functions console/replaced.txt lists, and
  *                 what it tells the port
- *    Version:     0.1.9
+ *    Version:     0.1.10
  *    Created:     29-10-2026
- *    Modified:    22-12-2026
+ *    Modified:    23-12-2026
  *    Author:      Sebastian Toyos
  *
  *    license:BSD-3-Clause
@@ -269,8 +269,9 @@ static bool radio_song(uint8_t sound)
    plays a game (game mode 6), the rest of the time dropped, so that what its screen would play unseen (the
    entry countdown's DJ, its attract mode) is not heard and takes none of the 24 voices the two seats share.
    Nor are the right seat's radio's songs heard (issue 22: two cabinets have a radio and speakers each, one
-   screen's two songs go to the same speakers) unless OPTIONS > 2P MUSIC asks for both: a song's request
-   leaves its ring as the game takes it, one a vertical blank, and is not sent; its other sounds are */
+   screen's two songs go to the same speakers) unless OPTIONS > 2P MUSIC asks for both (never with three or four
+   players: one radio): a song's request leaves its ring as the game takes it, one a vertical blank, and is not
+   sent; its other sounds are */
 void send_sound_requests(void)
 {
 	if (screen->index != LEFT_SEAT && screen->game_mode != GAME_MODE_PLAY)
@@ -278,7 +279,7 @@ void send_sound_requests(void)
 		screen->sound_queue_read = screen->sound_queue_write;
 		return;
 	}
-	if (screen->index != LEFT_SEAT && !console_window_settings.both_radios
+	if (screen->index != LEFT_SEAT && (!console_window_settings.both_radios || console_link_on())
 		&& screen->sound_queue_read != screen->sound_queue_write
 		&& radio_song(screen->sound_queue[screen->sound_queue_read & 0x1Fu]))
 	{
@@ -476,6 +477,8 @@ uint32_t check_game_start(uint32_t mode)
 		restart.started = MENU_NOTHING;    /* (no RESTART) */
 		return press_start(mode);
 	}
+	if (console_link_on())
+		return mode;    /* (the other machine's players still in their race: the menus once it is over) */
 	if (restart.pending && mode >= GAME_MODE_TITLE && mode <= GAME_MODE_RANKING)
 	{
 		/* the pause's RESTART, back at the title: the same game again */
@@ -607,7 +610,7 @@ void console_set_screen_wide(int kind)
 
 int console_wide_in_effect(void)
 {
-	const int wide = console_window_settings.wide;
+	const int wide = console_link_on() ? WIDE_16_9 : console_window_settings.wide;    /* (four screens: a quarter each) */
 
 	if (wide == WIDE_AUTO)
 		return screen_wide;
@@ -616,7 +619,7 @@ int console_wide_in_effect(void)
 
 int console_wide_side(void)
 {
-	if (console.two_players)
+	if (console.two_players && !console_link_on())
 		return 0;    /* (2 PLAYERS: both screens alike) */
 	switch (console_wide_in_effect())
 	{
@@ -678,7 +681,39 @@ bool console_can_pause(void)
 	/* (not over REVERSE's map, in the race's step 5: its START picks the goal; nor in a race of the network's,
 	   where the others race on: it held this device's car alone, issue 34) */
 	return SCREEN(SCREEN_1)->game_mode == GAME_MODE_PLAY && racing(SCREEN_1) && !console_route_select_running()
-		&& !console_network_linked();
+		&& (!console_network_linked() || console_link_on());
+}
+
+/* A seat of a race of three or four holds the pause off while it plays and is not on the road yet: the car select,
+   its wait for the others and the race's set-up (START chooses there) */
+static bool seat_off_road(uint32_t screen_block)
+{
+	return SCREEN(screen_block)->game_mode == GAME_MODE_PLAY && SCREEN(screen_block)->game_step <= 5u;
+}
+
+bool console_link_on_road(void)
+{
+	return console_link_on() && !seat_off_road(SCREEN_1) && !seat_off_road(SCREEN_2) && (racing(SCREEN_1) || racing(SCREEN_2));
+}
+
+uint8_t console_link_song(void)
+{
+	return CAR(SCREEN_1 + SCREEN_CAR)->song;
+}
+
+void console_link_take_song(uint8_t song, bool left_too)
+{
+	if (SCREEN(SCREEN_2)->game_mode == GAME_MODE_PLAY && racing(SCREEN_2))
+		CAR(SCREEN_2 + SCREEN_CAR)->song = song;
+	if (left_too && SCREEN(SCREEN_1)->game_mode == GAME_MODE_PLAY && racing(SCREEN_1))
+		CAR(SCREEN_1 + SCREEN_CAR)->song = song;
+}
+
+bool console_attract_mode(void)
+{
+	const uint8_t mode = SCREEN(SCREEN_1)->game_mode;
+
+	return mode >= GAME_MODE_TITLE && mode <= GAME_MODE_RANKING;
 }
 
 /* ---- the radio: MUSIC round it all, and its hidden song ---- */
@@ -766,17 +801,32 @@ void console_quit_game(void)
 
 bool console_can_restart(void)
 {
-	return console_can_pause() && restart.started != MENU_NOTHING;
+	return console_can_pause() && (restart.started != MENU_NOTHING || console_link_on());
+}
+
+/* The cars and transmissions of the race, for the restarted one's car select */
+static void keep_cars(void)
+{
+	restart.models[0] = CAR(SCREEN_1 + SCREEN_CAR)->model;
+	restart.transmissions[0] = CAR(SCREEN_1 + SCREEN_CAR)->transmission;
+	restart.models[1] = CAR(SCREEN_2 + SCREEN_CAR)->model;
+	restart.transmissions[1] = CAR(SCREEN_2 + SCREEN_CAR)->transmission;
+}
+
+void console_link_restart(void)
+{
+	/* (a seat out of the race already chooses its car again) */
+	keep_cars();
+	restart.choosing = (uint8_t)((SCREEN(SCREEN_1)->game_mode == GAME_MODE_PLAY && racing(SCREEN_1) ? 1u : 0u)
+		| (SCREEN(SCREEN_2)->game_mode == GAME_MODE_PLAY && racing(SCREEN_2) ? 2u : 0u));
+	console_quit_game();
 }
 
 void console_restart_game(void)
 {
 	if (!console_can_restart())
 		return;
-	restart.models[0] = CAR(SCREEN_1 + SCREEN_CAR)->model;
-	restart.transmissions[0] = CAR(SCREEN_1 + SCREEN_CAR)->transmission;
-	restart.models[1] = CAR(SCREEN_2 + SCREEN_CAR)->model;
-	restart.transmissions[1] = CAR(SCREEN_2 + SCREEN_CAR)->transmission;
+	keep_cars();
 	restart.goal = console_reverse_goal();
 	restart.choosing = restart.started == MENU_START_TWO ? 3u : 1u;    /* (CLASSIC's challenger joins again) */
 	restart.pending = true;

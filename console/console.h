@@ -1,9 +1,9 @@
 /**
  *    Name:        console.h
  *    Description: what the console build tells the port
- *    Version:     0.1.8
+ *    Version:     0.1.9
  *    Created:     29-10-2026
- *    Modified:    21-12-2026
+ *    Modified:    23-12-2026
  *    Author:      Sebastian Toyos
  */
 #ifndef ORUNNERS_CONSOLE_H
@@ -132,7 +132,11 @@ enum
 	CONTROL_START,
 	CONTROLS
 };
+#ifdef ORUNNERS_FOUR_PLAYERS
+#define CONTROL_PLAYERS 4    /* (a game controller each: ports/sdl/four_players.c) */
+#else
 #define CONTROL_PLAYERS 2
+#endif
 
 /* OPTIONS > CONTROLS on screen: where, in the left screen's pixels (WIDE's side counted), the pictures of
    'control''s keys and buttons go (their top left; false when the page is not shown): the first key's there,
@@ -142,7 +146,7 @@ bool console_controls_place(int control, int *x, int *y);
 #define CONSOLE_CONTROLS_BUTTON_X    76
 #define CONSOLE_CONTROLS_BUTTON_STEP 20    /* (three in the column's 144) */
 
-/* The player whose controls CONTROLS shows (0, 1) */
+/* The player whose controls CONTROLS shows (from 0) */
 int console_controls_player(void);
 
 /* The control CONTROLS waits for a new key or button for, or -1: the port takes the next one pressed, binds
@@ -297,6 +301,53 @@ void console_ghost_folder(const char *folder);
 void console_network_frame(void);
 bool console_network_waiting(void);
 size_t console_network_wait_sprites(uint8_t *list, size_t room);
+
+/* Three or four players on one device (ORUNNERS_FOUR_PLAYERS: the Switch's; issue 35): a second machine, another copy
+   of the game with its two seats (ports/sdl/second_machine.c), linked with the first one as two of the arcade's
+   cabinets. The port starts the link in both, 'machine' 1 and 2, with the race's 'players' and the machine's 'seats'
+   that play (their START pressed at the machine's next frame in its attract modes); at each frame's end it takes
+   each one's race records to the other; and ends it in both once neither plays. While it is on, both screens are
+   WIDE 16:9's whatever WIDE says, and the menus wait */
+#define CONSOLE_LINK_RECORDS (2 * 0x70)    /* the two seats' race records, the bytes of each the link carries */
+void console_link_start(int machine, int players, int seats);
+void console_link_records(uint8_t records[CONSOLE_LINK_RECORDS]);
+void console_link_take(const uint8_t records[CONSOLE_LINK_RECORDS]);
+bool console_link_playing(void);
+void console_link_end(void);
+bool console_link_on(void);
+
+/* Such a race may be paused: a seat of the machine on the road, and none still at the car select or on its way from it
+   (Sebas: no pause there). The port asks both machines (console_can_pause has the left seat alone) */
+bool console_link_on_road(void);
+
+/* The pause's RESTART of such a race, in each machine: its cars and transmissions kept for the next one's car
+   select, its games ended as QUIT GAME's; the port starts the link again once neither machine plays */
+void console_link_restart(void);
+
+/* Such a race has one radio, the first player's (Sebas: one alone chooses the music): the port leaves the others'
+   buttons out, and each frame gives their cars the first one's song ('left_too': the second machine's both), so that
+   what their screens say plays is what is heard */
+uint8_t console_link_song(void);
+void console_link_take_song(uint8_t song, bool left_too);
+
+/* True while the machine shows its attract modes, where a link's race can start */
+bool console_attract_mode(void);
+
+/* Who plays (2 PLAYERS with three game controllers or more, a page of menu.c): the port says each frame which
+   controllers are there (bit 0 the first one's) and what each one newly pressed (ACTION_BITs), and gets the
+   machines ready while the page is open. Two in start 2 PLAYERS on their controllers; three or four are asked for
+   once (console_players_start: how many, 0 none), when the port says the second machine is ready
+   (failed: it has none, no memory for it, and the page has two play) */
+#define CONSOLE_PLAYERS_MOST 4
+void console_controllers(uint32_t there);
+void console_controller_actions(int controller, uint32_t pressed);
+bool console_players_open(void);
+void console_players_ready(bool ready, bool failed);
+int console_players_start(void);
+
+/* The game controller of a seat (0 and 1 the machine's, 2 and 3 the second one's): the seat's own number, but in
+   the race of that page's players */
+int console_seat_controller(int seat);
 
 /* True while the network is open: rooms looked for, a room's, its races (Android's Wi-Fi multicast lock) */
 bool console_network_open(void);

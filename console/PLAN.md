@@ -1374,6 +1374,41 @@ merged here; this repository adds console/, the ports and their documents.
 - **A touch the system takes away** (found reading touch.c, no player has said so): SDL 3 says it with
   SDL_EVENT_FINGER_CANCELED (Android's notifications pulled down, a call), which touch_event did not know: the wheel
   or the pedal under that finger stayed held. It lets go now, as with the finger lifted. Not tried: a phone.
+- **Four players on one Switch** (issue 35): the title's 2 PLAYERS is MULTIPLAYER there. With one or two controllers it
+  is as before. With three or more a page asks who plays (A on each controller, then +): two go side by side, three or
+  four have a quarter of the screen each, always WIDE, in one race. How it works: the game keeps a cabinet's two seats
+  in variables, one of each, so four players are two cabinets, the second one a second copy of the game's libraries in
+  the same program (ports/sdl/second_machine.c; on the Switch one object whose names are local but one, switch.cmake),
+  on a thread of its own, frame by frame with the first (ports/sdl/four_players.c). The two are linked as two cabinets
+  of NETWORK are, their race records handed over in memory (console/network.c). One pause for the four, in the middle of
+  the screen, and none while someone still chooses a car; one radio, player 1's, the choosing's song too
+  (console/sound_mix.c). With three, the fourth quarter is the route map. Of the second machine only the effects are
+  heard, and players 3 and 4's records are not kept.
+  The drawing, faster on every device (runtime/src/video.c, sampler.c, workers.c; the pictures the same): a tilemap's
+  and the text's row cell by cell, a sprite's row a pixel of the screen at a time (69% of theirs are shrunk: the pens
+  in between were walked too) with its pens looked up once a sprite, the palette's colours worked out once a frame, the
+  pixels with no sprite apart, the empty rows of text left out, and the sampler a voice at a time. In 2 PLAYERS with
+  WIDE, millions of instructions a frame drawn (the processor's own count, gcc, x86-64, from 18edda4, its picture's
+  hash in both): 48.1 before and 26.3 now choosing cars, 46.6 and 24.9 in the race; the sound's, 1.16 and 0.95. And the
+  rows go to whichever thread is free, in small bands (workers.c): a band each made a machine wait for a worker whose
+  core the other machine had. Time on a device not measured.
+  On the Switch one and two players stay on the CPU (issue 81) and four go to the GPU, its shaders with no product nor
+  division of whole numbers there (gl_mixer.c, SLOW_PRODUCTS). The first frames are drawn by both and compared: one that
+  is not the video's leaves the CPU mixing them, and so does a GPU that does not keep the pace (watch_pace).
+  Checked on Windows, a build with controllers played from a file (ORUNNERS_FOUR_TEST): races of three and four whole,
+  the pause's three choices, a controller unplugged, a race after another, the menu opened at any moment of the demo's
+  race; the GPU's picture against the CPU's, one to four players, 69,144 frames in nine runs, 0 differ. What was there
+  before, the same as a build without this: the arcade's 18 scenarios and 13 of the console's (FULL, REVERSE,
+  TIME ATTACK, 2 PLAYERS, the menus, WIDE), 1,016,496 frames, state, picture and sound. On Eden, the CPU mixing: four
+  players at 60 frames a second from choosing the cars on, a frame's work 7.5 to 13 ms, but for a stop of 0.4 s as the
+  four screens come up (the GPU's shaders made); one player 60, two 60. Three, 60 at first and 55 to 56 later with the
+  PC at 93%.
+  NETWORK is as it was, one or two players a device: three or four on one Switch race among themselves, not against
+  other devices. Checked with pairs of headless games on one computer (tests/console/network_*): a race with this
+  build on both, one with the build before it as the host, and the device that joined gone in the race.
+  Eden's GPU mixes four screens wrong (one colour): the check above sees it and the CPU does them, so the GPU's way is
+  not tried on anything like a Switch. Not tried: a Switch, its pace with four above all; outrunners.log there says who
+  mixes them and what each machine's frame takes.
 
 ## To do
 
@@ -1389,8 +1424,8 @@ merged here; this repository adds console/, the ports and their documents.
   3.0, GLSL 1.30: integer textures and bits; SDL's GLES 2 renderer keeps a higher major asked for before it).
   Done (19-12-2026: above): the mixer, the layers, the sprites, the handhelds' SDL 2; the R36S without
   ORUNNERS_FRAMESKIP (Sebas: "Frameskip 0"), every frame drawn. Left: tried on the devices (the R36S at 60 a
-  second with every frame: if not, its pace log measured and the slow part made faster), the Switch's four screens. Not on the
-  Raspberry Pi 3 (OpenGL ES 2 alone) nor Apple's systems (Metal).
+  second with every frame: if not, its pace log measured and the slow part made faster), the Switch's four screens
+  (done, above, not tried on one). Not on the Raspberry Pi 3 (OpenGL ES 2 alone) nor Apple's systems (Metal).
 - The handhelds' SDL 2 with SMOOTH's and CRT's shader (a texture its renderer is given to bind stays in its
   cache). (Sebas, 19-12-2026: the filters as they are, on the GPU; no curved screen.)
 - VSYNC's screen pace on a 60 Hz screen (a TV, the Switch, a Raspberry Pi): smooth, and the sound's queue.
@@ -1401,8 +1436,8 @@ merged here; this repository adds console/, the ports and their documents.
   82aadc8 with CONSOLE_ORIGINAL; console/ reads the state through game-> and the pointers screen,
   current_object and player_car; data_elsewhere has its way back (address_elsewhere) and rom_pointer reads
   it, for FULL's and REVERSE's courses. The console's frames the same as before it.
-- 2 PLAYERS on the Switch up to 4 players a console (Sebas, 30-10-2026), the screen in four, with the
-  network's multiplayer (two cabinets in one device).
+- Four players on the Switch (done, above): tried on a Switch, its outrunners.log with four: whether the GPU mixes the
+  four screens right and keeps the pace, or the CPU does.
 
 ## Order
 

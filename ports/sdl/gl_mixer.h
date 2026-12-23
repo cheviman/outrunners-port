@@ -1,9 +1,9 @@
 /**
  *    Name:        gl_mixer.h
  *    Description: a screen's frame mixed on the GPU, into the window's texture
- *    Version:     0.1.3
+ *    Version:     0.1.4
  *    Created:     19-12-2026
- *    Modified:    20-12-2026
+ *    Modified:    23-12-2026
  *    Author:      Sebastian Toyos
  *
  *    license:BSD-3-Clause
@@ -23,6 +23,12 @@
 #include <stdint.h>
 
 #include "s32/video.h"
+
+#define GL_MIXER_MACHINES 2    /* (three and four players on one device: four_players.h) */
+
+/* The machine whose screens are drawn from here on, 0 as it opens, and where its video writes its sprites down (the
+   first one's s32_video_sprite_ops and s32_video_sprite_ops_done). Every machine has the same graphics */
+void gl_mixer_machine(int machine, const s32_sprite_ops *(*sprite_ops)(void), void (*sprite_ops_done)(void));
 
 /* Builds the shader on the renderer's GL, once; false where it cannot (the reason in the log) */
 bool gl_mixer_open(SDL_Renderer *renderer);
