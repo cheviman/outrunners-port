@@ -1,9 +1,9 @@
 /**
  *    Name:        gl_mixer.c
  *    Description: a screen's frame mixed on the GPU (gl_mixer.h)
- *    Version:     0.1.6
+ *    Version:     0.1.7
  *    Created:     19-12-2026
- *    Modified:    22-12-2026
+ *    Modified:    23-12-2026
  *    Author:      Sebastian Toyos
  *
  *    license:BSD-3-Clause
@@ -79,7 +79,8 @@ enum { TEXTURE_LAYERS, TEXTURE_MARKS, TEXTURE_EMPTY, TEXTURE_PALETTES, TEXTURE_E
 enum { SPRITE_KINDS = 3 };    /* without marks, with them, shadows (write_kind) */
 enum { ORDER_WIDTH = S32_MIX_LAYERS + 1 };
 enum { ROM_SIDE = 2048, ROM_SLICE = ROM_SIDE * ROM_SIDE, SPRITES_ACROSS = 32 };
-enum { TILES_ACROSS = 128, TILES_SLICE = TILES_ACROSS * TILES_ACROSS, TILES_SIDE = TILES_ACROSS * 16 };
+enum { TILES_ACROSS = 128, TILES_SLICE = TILES_ACROSS * TILES_ACROSS, TILES_SIDE = TILES_ACROSS * 16,
+	TILES_NAMED = 0x8000 };    /* (a cell's 13 bits of tile and its bank's 2) */
 
 /* ---- the shader ---- */
 
@@ -260,7 +261,6 @@ static const char layer_source[] =
 	"uniform int slice;\n"
 	"uniform int right;\n"
 	"uniform int side;\n"
-	"uniform int tile_count;\n"
 	"out uvec4 result;\n"
 	"uint word_at(uint index)\n"
 	"{\n"
@@ -275,7 +275,6 @@ static const char layer_source[] =
 	"}\n"
 	"uint tile_pen(uint tile, uint x, uint y)\n"
 	"{\n"
-	"	tile %= uint(tile_count);\n"
 	"	return texelFetch(tiles, ivec3(int((tile & 127u) * 16u + x), int(((tile >> 7u) & 127u) * 16u + y),\n"
 	"		int(tile >> 14u)), 0).r;\n"
 	"}\n"
@@ -457,10 +456,11 @@ static const char sprite_source[] =
 	"	uint steps_down = uint(row) * (r1.y >> 16u) + ((uint(row) * (r1.y & 0xffffu)) >> 16u);\n"
 	"	uint address = r1.z + r2.x * steps_down;\n"
 	"	uint bits = bits8 ? 8u : 4u;\n"
-	"	uint pens = 32u / bits;\n"
+	"	uint pens_shift = bits8 ? 2u : 3u;\n"
 	"	uint pen_mask = (1u << bits) - 1u;\n"
-	"	uint word_number = steps_across / pens;\n"
-	"	uint index = steps_across % pens;\n"
+	"	uint word_number = steps_across >> pens_shift;\n"
+	"	uint last_pen = (1u << pens_shift) - 1u;\n"
+	"	uint index = steps_across & last_pen;\n"
 	"	uint end_pen = r2.z;\n"
 	"	if (end_pen != 0u && word_number != 0u)\n"
 	"	{\n"
@@ -476,7 +476,7 @@ static const char sprite_source[] =
 	"	}\n"
 	"	uint word = graphics(from_ram, r1.w, address + word_number);\n"
 	"	uint pen = (word >> (32u - bits * (index + 1u))) & pen_mask;\n"
-	"	if (pen == ((index == 0u || index == pens - 1u) ? end_pen : 0u))\n"
+	"	if (pen == ((index == 0u || index == last_pen) ? end_pen : 0u))\n"
 	"		discard;\n"
 	"	uint pixel;\n"
 	"	if (!indirect)\n"
@@ -529,7 +529,7 @@ static struct
 		blend_factor, offsets, fade, extra_used, swap;
 	bool draws_layers;     /* the layers' shader built, and the tiles' texture within GL's sizes */
 	GLuint layer_program;
-	GLint slice, right, side, tile_count;
+	GLint slice, right, side;
 	bool slices_checked;   /* the framebuffer found complete with a layer's slice */
 	const uint8_t *const *tile_pens;    /* the pens up, and how many tiles */
 	uint32_t tiles_up;
@@ -731,7 +731,6 @@ bool gl_mixer_open(SDL_Renderer *renderer)
 		gl.slice = glGetUniformLocation(gl.layer_program, "slice");
 		gl.right = glGetUniformLocation(gl.layer_program, "right");
 		gl.side = glGetUniformLocation(gl.layer_program, "side");
-		gl.tile_count = glGetUniformLocation(gl.layer_program, "tile_count");
 		glUseProgram(gl.layer_program);
 		glUniform1i(glGetUniformLocation(gl.layer_program, "video_ram"), UNIT_VIDEO_RAM);
 		glUniform1i(glGetUniformLocation(gl.layer_program, "tiles"), UNIT_TILES);
@@ -929,18 +928,19 @@ static void upload(int texture, int y, int slice, int width, int height, GLenum 
 }
 
 /* The tiles' pens up, the first time and when the game's graphics change: TILES_ACROSS x TILES_ACROSS tiles a
-   slice, in rows */
+   slice, in rows, for every number a cell can name, those past the last tile round to the first: here, not in the
+   layers' shader, where a Raspberry Pi 4's GPU took a third of a tilemap's pixel's work for the division (issue 86) */
 static bool upload_tiles(const s32_mixing *mixing)
 {
 	const uint32_t count = mixing->tile_count;
-	const int slices = (int)((count + TILES_SLICE - 1) / TILES_SLICE);
+	const int slices = TILES_NAMED / TILES_SLICE;
 	GLint most = 0;
 	uint8_t *pens;
 
 	if (gl.tile_pens == mixing->tile_pens && gl.tiles_up == count)
 		return true;
 	glGetIntegerv(GL_MAX_ARRAY_TEXTURE_LAYERS, &most);
-	if (!mixing->tile_pens || slices < 1 || slices > most || !(pens = malloc((size_t)TILES_SIDE * TILES_SIDE)))
+	if (!mixing->tile_pens || count < 1 || slices > most || !(pens = malloc((size_t)TILES_SIDE * TILES_SIDE)))
 	{
 		fprintf(stderr, "gl: the tiles' pens cannot go up (%u tiles)\n", (unsigned)count);
 		return false;
@@ -958,9 +958,9 @@ static bool upload_tiles(const s32_mixing *mixing)
 	for (int slice = 0; slice < slices; slice++)
 	{
 		memset(pens, 0, (size_t)TILES_SIDE * TILES_SIDE);
-		for (uint32_t index = 0; index < TILES_SLICE && (uint32_t)slice * TILES_SLICE + index < count; index++)
+		for (uint32_t index = 0; index < TILES_SLICE; index++)
 		{
-			const uint8_t *const tile = mixing->tile_pens[(uint32_t)slice * TILES_SLICE + index];
+			const uint8_t *const tile = mixing->tile_pens[((uint32_t)slice * TILES_SLICE + index) % count];
 
 			if (tile)
 				for (int row = 0; row < 16; row++)
@@ -991,7 +991,6 @@ static void begin_layers(const s32_mixing *mixing)
 	glUseProgram(gl.layer_program);
 	glUniform1i(gl.right, mixing->width - 1);
 	glUniform1i(gl.side, mixing->side);
-	glUniform1i(gl.tile_count, (GLint)mixing->tile_count);
 }
 
 /* A layer's empty rows into every layer's (they go up with the mixing) */

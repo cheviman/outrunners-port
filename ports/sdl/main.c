@@ -2,9 +2,9 @@
  *    Name:        main.c
  *    Description: the game in a window: SDL2 shows its screens, plays its sound, reads the controls and
  *                 keeps the pace, around the same game and board the headless runs check
- *    Version:     0.1.13
+ *    Version:     0.1.14
  *    Created:     21-10-2026
- *    Modified:    22-12-2026
+ *    Modified:    23-12-2026
  *    Author:      Sebastian Toyos
  *
  *    license:BSD-3-Clause
@@ -216,9 +216,9 @@ static uint64_t next_frame;           /* performance counter value the next fram
 static bool vsync_on;                 /* the renderer shows each frame at the screen's refresh (apply_vsync) */
 static int screen_paced;              /* VSYNC on a screen at 60 Hz or a multiple of it: the refreshes a frame stays,
                                          whose pace the game takes; 0: the clock paces the frames (wait_for_frame) */
-static int64_t refreshes_owed;      /* screen_paced: the time the frames late for their refresh took from the game,
-                                       in the performance counter's ticks (wait_for_frame) */
-static bool refresh_not_waited;     /* screen_paced: this frame left out, the next one's work at once */
+static int screen_pace_lost;          /* what screen_paced was where frames late for the screen's refresh gave the pace to
+                                         the clock: the screen's again once they are in time (wait_for_frame) */
+static int frames_in_time;            /* the clock's pace: the frames in a row not left out (frame_behind) */
 static char eeprom_path[1024];
 static char backup_ram_path[1024];
 static uint8_t backup_ram_saved[BACKUP_RAM_SIZE];    /* as the board's memory had it when it was saved or loaded */
@@ -817,8 +817,7 @@ static void apply_vsync(void)
 	}
 	vsync_on = SDL_SetRenderVSync(renderer, wanted) && wanted != 0;
 	screen_paced = vsync_on ? paced : 0;
-	refreshes_owed = 0;
-	refresh_not_waited = false;
+	screen_pace_lost = 0;
 	if (audio && !screen_paced)
 		SDL_SetAudioStreamFrequencyRatio(audio, 1.0f);
 	if (vsync_on)
@@ -834,25 +833,15 @@ static uint64_t first_frame_done;   /* the performance counter at the end of the
 
 /* A frame a whole frame's time behind the game's pace (a screen a little slower than 60 a second, 59.94 Hz,
    or the machine busy) is not shown, so that it does not wait for the screen's refresh: the game, and its
-   sound, keep their 60 a second, a frame left out now and then. Where the screen paces the game, a frame that
-   missed its refresh stayed two: the next one is left out for it, never two in a row (issue 86: a Raspberry Pi 4
-   with CRT, a few late each second, ran the whole game at 55 to 58) */
+   sound, keep their 60 a second, a frame left out now and then. None is left out where the screen paces the
+   game: the next frame would have to do two frames' work in one refresh, so on a machine near its limit it came
+   late too, and so on until the clock had the pace (issue 86: a Raspberry Pi 4 with CRT, in 2.0.5) */
 static bool frame_behind(void)
 {
-	static bool last;
-	const int64_t frame_time = (int64_t)(SDL_GetPerformanceFrequency() / S32_FRAME_RATE);
-	bool behind = false;
+	const bool behind = vsync_on && !screen_paced
+		&& SDL_GetPerformanceCounter() > next_frame + SDL_GetPerformanceFrequency() / S32_FRAME_RATE;
 
-	if (vsync_on && screen_paced)
-	{
-		behind = !last && refreshes_owed >= frame_time * 3 / 4;
-		if (behind)
-			refreshes_owed -= frame_time;
-		refresh_not_waited = behind;
-	}
-	else if (vsync_on)
-		behind = SDL_GetPerformanceCounter() > next_frame + (uint64_t)frame_time;
-	last = behind;
+	frames_in_time = behind ? 0 : frames_in_time + 1;
 	frames_left_out += behind ? 1u : 0u;
 	return behind;
 }
@@ -2632,38 +2621,27 @@ static void run_pause(void)
 
 static void wait_for_frame(void)
 {
+	static uint32_t frames, late;    /* (the screen's pace: the frames counted, those late for their refresh) */
 	const uint64_t frequency = SDL_GetPerformanceFrequency();
 	uint64_t now = SDL_GetPerformanceCounter();
 
-	/* the screen paces the frames, and this one was left out for one that missed its refresh (frame_behind): the
-	   next at once, for the refresh this one would have had */
-	if (screen_paced && refresh_not_waited)
-	{
-		refresh_not_waited = false;
-		return;
-	}
 	/* the screen paces the frames (apply_vsync): its refresh held this one at SDL_RenderPresent. Not when the
 	   frame came in less than half its time (the swap chain filling up, a window the system does not show): the
 	   clock waits for it then */
 	if (screen_paced && now - next_frame >= frequency / (S32_FRAME_RATE * 2))
 	{
-		/* a frame that missed its refresh waits for the next one, half the pace: the time it took is owed to the
-		   game (frame_behind; not a stop of a quarter of a second, a window moved), and a machine that misses them
-		   (8 of the last 120 frames) gets the clock's pace back, its late frames left out */
-		static uint32_t frames, late;
-		const uint64_t taken = now - next_frame;
-
-		late += taken > frequency * 3 / (S32_FRAME_RATE * 2) ? 1u : 0u;
-		if (taken > frequency / 4)
-			refreshes_owed = 0;
-		else if (taken > frequency * 5 / (S32_FRAME_RATE * 4))
-			refreshes_owed += (int64_t)(taken - frequency / S32_FRAME_RATE);
+		/* a frame that missed its refresh waits for the next one, half the pace: a machine that misses them
+		   (8 of the last 120 frames) gets the clock's pace, its late frames left out (frame_behind), until its
+		   frames are in time again (below) */
+		late += now - next_frame > frequency * 3 / (S32_FRAME_RATE * 2) ? 1u : 0u;
 		if (++frames == 120)
 			frames = late = 0;
 		else if (late == 8)
 		{
+			screen_pace_lost = screen_paced;
 			screen_paced = 0;
-			refreshes_owed = 0;
+			frames = late = 0;
+			frames_in_time = 0;
 #ifndef ORUNNERS_HANDHELD
 			if (audio)
 				SDL_SetAudioStreamFrequencyRatio(audio, 1.0f);    /* (sound_follows_screen's back to the clock) */
@@ -2681,6 +2659,15 @@ static void wait_for_frame(void)
 		const uint64_t left = (next_frame - now) * 1000 / frequency;
 		if (left > 2)
 			SDL_Delay((Uint32)(left - 1));
+	}
+	/* two seconds with no frame left out: what was too much for the machine is over (another page, PIXELS or WIDE
+	   changed), and the screen has the pace back. It stayed the clock's until the game was closed (issue 86) */
+	if (screen_pace_lost && frames_in_time >= 120)
+	{
+		screen_paced = screen_pace_lost;
+		screen_pace_lost = 0;
+		next_frame = now;
+		fprintf(stderr, "vsync: the frames in time again, at the screen's pace\n");
 	}
 }
 

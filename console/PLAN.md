@@ -1290,6 +1290,34 @@ merged here; this repository adds console/, the ports and their documents.
   for a scanline: none there (the phosphor columns and the vignette stay). Checked with the function itself at every
   height from half to twelve times 112, 224 and 448 rows, and a frame of the game worked out with it before and after
   at 459 and 720 lines. Not tried: seen in the window.
+- **CRT on a Raspberry Pi 4, worse in 2.0.5** (issue 86, its player's test: the whole menu slow with CRT or CRT SOFT,
+  well with WIDE OFF, back to 2.0.4): 2.0.5's frame left out for a late one (refreshes_owed, above) had the next one
+  do two frames' work in one refresh, so that near the GPU's limit it came late too, and so on until 8 of 120 gave the
+  pace to the clock, which kept it until the game was closed. The check then, one frame of 24 late, had a machine with
+  time to spare and could not see it. Now the screen's pace leaves no frame out, as in 2.0.4 (a late one holds the game
+  for a refresh), and the clock gives the pace back after 120 frames in time (wait_for_frame).
+  And the picture's shader (gl_present.c), which runs for each pixel of the window, does less for each: the divisions
+  and what is the same for every pixel worked out before, SMOOTH and CRT a program each with nothing to choose.
+  Checked on Windows with 2.0.4's, 2.0.5's and this main.c over a made-up 60 Hz screen of 3 buffers and a GPU of its own
+  times: at 17 ms a frame 2.0.4 plays 58 and shows 58, 2.0.5 plays 60 and shows 40 to 44, now 58 and 58; at 18.5 ms the
+  clock has the pace in all three (now 60 played, 40 shown, as 2.0.5); back at 14 ms the screen has it again within 120
+  frames, where 2.0.5's clock kept it. The shader before and after, noise for a picture, up to 3840x2160: 2 of 255 apart
+  at the most (NVIDIA's OpenGL and OpenGL ES; Mesa's of both up to 1280x720). Windows, Android, the Switch, the Anbernic
+  and the R36S build with no warnings. Not tried: a Raspberry Pi 4.
+- **The shaders as a Raspberry Pi 4's compiler has them** (issue 86, whether that page fits in a frame): Mesa 25.2.8's
+  v3d driver built in WSL with -Dtools=drm-shim (its no-op device, a V3D 4.2, the Pi 4's) and
+  V3D_DEBUG=shaderdb,precompile gives each shader's instructions with no Pi. OPTIONS > VIDEO in WIDE 16:9 draws
+  466,000 pixels of layers a frame, some 174,000 of sprites (93,000 its darkening's) and 89,000 of mixing, and the
+  window at 1920x1080 is 2,074,000: the picture's shader is the page's heaviest. Instructions a pixel, 2.0.4 and 2.0.5
+  before, now after: CRT 83, 44 (SMOOTH 52, 34); a tilemap's 119 at the least, 78 (one run a row; 2.0.5 read the runs
+  as well); a sprite's shader 446 with a loop over its words, 419 with none for the ROM's; the mixing's 1153, 1072. A
+  tile's number is wrapped as the tiles go up (upload_tiles) and a sprite's pens are shifts: a division of whole
+  numbers is some 40 instructions there. So CRT asks less of each stage now than 2.0.4's SMOOTH, with which that
+  player's Pi 4 held 60 on the same page; CRT's second texture read a pixel is the one thing it has more of. Checked
+  with --gpu-check: 58,152 frames in eight runs (Niagara, BAD BOY, REVERSE, TIME ATTACK, 2 PLAYERS, the menus, and
+  OPTIONS' VIDEO), OpenGL and OpenGL ES, 0 differ; in 4:3, which --script leaves the window in whatever WIDE says. In WIDE, a
+  copy of main.c with console_set_sides called there too: 33,094 frames in six runs, 0 differ. Not tried: a Raspberry
+  Pi 4 (instructions, not milliseconds).
 - **A split second of something wrong from the results to the title** (issue 31, issue 25's last report): START on the
   ranking goes to the title at once, whose first step moves the background and sends its colours, while its fade from
   black takes its first step a frame or two later; till then the ranking was seen with the background in pieces and the

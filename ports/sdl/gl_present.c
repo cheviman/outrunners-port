@@ -1,9 +1,9 @@
 /**
  *    Name:        gl_present.c
  *    Description: the picture in the window through the GPU's own shader (gl_present.h)
- *    Version:     0.2.0
+ *    Version:     0.3.0
  *    Created:     19-12-2026
- *    Modified:    20-12-2026
+ *    Modified:    23-12-2026
  *    Author:      Sebastian Toyos
  *
  *    license:BSD-3-Clause
@@ -13,7 +13,9 @@
  *    size; CRT is SMOOTH times the texture of its look make_crt_overlay (main.c) makes once for the picture's
  *    size: each game row a scanline, bright in its middle and dark at its edges, the window's columns red, green
  *    and blue phosphors in turn, and the corners a little darker. (Worked out for each pixel, with its sine, the
- *    look was too much for a Raspberry Pi 4's GPU: issue 81.)
+ *    look was too much for a Raspberry Pi 4's GPU: issue 81.) It runs for each pixel of the window, the most of
+ *    any of the game's: what is the same for them all is worked out before (gl_present_draw), and SMOOTH and CRT
+ *    are a program each, with nothing to choose in it (issue 86).
  *
  *    GL's functions come from SDL_GL_GetProcAddress (gl_functions.h).
  */
@@ -34,10 +36,13 @@ static const char vertex_source[] =
 	"	gl_Position = vec4(corner, 0.0, 1.0);\n"
 	"}\n";
 
-/* 'shown': the rectangle in the framebuffer (GL's, from its bottom); 'part': the picture in the texture, its texels
-   (x, y, width, height); 'texels': the texture's texels for each unit of its coordinates. The window's pixel is
-   found in the picture (top first, turned), then sharp bilinear: within a game pixel the texture is read at its
-   middle, but for its last 1/times on each side, where the next pixel's colour comes in (the texture's bilinear) */
+/* The window's pixel (gl_FragCoord, from the framebuffer's bottom) is found in the picture, its texels from its top
+   left, by 'to_pixel' (its xy times, its zw added; turned half round, or not, by their signs). Then sharp bilinear:
+   within a game pixel the texture is read at its middle, but for its last 1/times on each side, where the next
+   pixel's colour comes in (the texture's bilinear): the way from the nearest edge between two pixels, 'times' as
+   long, to half a pixel at most. 'last' is the middle of the picture's last pixel, 'to_texture' takes a texel of the
+   picture to the texture's coordinates, and 'to_look' the window's pixel to CRT's look's. LOOK and SWAP_RED_BLUE are
+   defined where the program is CRT's and where the textures have their red and blue swapped (both of them) */
 static const char fragment_source[] =
 	"#ifdef GL_ES\n"
 	"#ifdef GL_FRAGMENT_PRECISION_HIGH\n"
@@ -47,53 +52,51 @@ static const char fragment_source[] =
 	"#endif\n"
 	"#endif\n"
 	"uniform sampler2D picture;\n"
-	"uniform sampler2D look;\n"
-	"uniform vec2 look_texels;\n"
-	"uniform vec4 shown;\n"
-	"uniform vec4 part;\n"
-	"uniform vec2 texels;\n"
+	"uniform vec4 to_pixel;\n"
+	"uniform vec4 to_texture;\n"
+	"uniform vec2 last;\n"
 	"uniform float times;\n"
-	"uniform float turned;\n"
-	"uniform float crt;\n"
-	"uniform float swap_red_blue;\n"
+	"#ifdef LOOK\n"
+	"uniform sampler2D look;\n"
+	"uniform vec4 to_look;\n"
+	"#endif\n"
 	"void main()\n"
 	"{\n"
-	"	vec2 place = (gl_FragCoord.xy - shown.xy) / shown.zw;\n"
-	"	place.y = 1.0 - place.y;\n"
-	"	if (turned > 0.5)\n"
-	"		place = vec2(1.0) - place;\n"
-	"	vec2 pixel = place * part.zw;\n"
-	"	vec2 middle = fract(pixel) - 0.5;\n"
-	"	vec2 plain = vec2(0.5 - 0.5 / times);\n"
-	"	vec2 at = floor(pixel) + 0.5 + (middle - clamp(middle, -plain, plain)) * times;\n"
-	"	at = clamp(at, vec2(0.5), part.zw - 0.5);\n"
-	"	vec3 colour = texture2D(picture, (part.xy + at) / texels).rgb;\n"
-	"	if (swap_red_blue > 0.5)\n"
-	"		colour = colour.bgr;\n"
-	"	if (crt > 0.5)\n"
-	"	{\n"
-	"		vec3 light = texture2D(look, place * shown.zw / look_texels).rgb;\n"
-	"		colour *= swap_red_blue > 0.5 ? light.bgr : light;\n"
-	"	}\n"
+	"	vec2 pixel = gl_FragCoord.xy * to_pixel.xy + to_pixel.zw;\n"
+	"	vec2 edge = floor(pixel + 0.5);\n"
+	"	vec2 at = clamp(edge + clamp((pixel - edge) * times, -0.5, 0.5), vec2(0.5), last);\n"
+	"	vec3 colour = texture2D(picture, at * to_texture.xy + to_texture.zw).rgb;\n"
+	"#ifdef LOOK\n"
+	"	colour *= texture2D(look, gl_FragCoord.xy * to_look.xy + to_look.zw).rgb;\n"
+	"#endif\n"
+	"#ifdef SWAP_RED_BLUE\n"
+	"	colour = colour.bgr;\n"
+	"#endif\n"
 	"	gl_FragColor = vec4(colour, 1.0);\n"
 	"}\n";
+
+/* A look's program */
+typedef struct look_program
+{
+	GLuint number;
+	GLint to_pixel, to_texture, last, times, picture, look, to_look;
+} look_program;
 
 static struct
 {
 	bool tried;
 	bool ready;
 	bool swap_red_blue;    /* (SDL's GLES 2 keeps an ARGB texture's bytes as RGBA, its own shader swapping them) */
-	GLuint program;
-	GLint shown, part, texels, times, turned, crt, swap, picture, look, look_texels;
+	look_program programs[2];    /* (gl_present_look's) */
 } gl;
 
-static GLuint compile(GLenum kind, const char *version, const char *source)
+static GLuint compile(GLenum kind, const char *version, const char *defines, const char *source)
 {
-	const GLchar *const parts[2] = { version, source };
+	const GLchar *const parts[3] = { version, defines, source };
 	const GLuint shader = glCreateShader(kind);
 	GLint compiled = 0;
 
-	glShaderSource(shader, 2, parts, NULL);
+	glShaderSource(shader, 3, parts, NULL);
 	glCompileShader(shader);
 	glGetShaderiv(shader, GL_COMPILE_STATUS, &compiled);
 	if (!compiled)
@@ -108,13 +111,50 @@ static GLuint compile(GLenum kind, const char *version, const char *source)
 	return shader;
 }
 
+/* A look's program built into 'program' */
+static bool build(look_program *program, const char *version, const char *defines)
+{
+	const GLuint vertex = compile(GL_VERTEX_SHADER, version, defines, vertex_source);
+	const GLuint fragment = vertex ? compile(GL_FRAGMENT_SHADER, version, defines, fragment_source) : 0;
+	GLint linked = 0;
+
+	if (!fragment)
+	{
+		if (vertex)
+			glDeleteShader(vertex);
+		return false;
+	}
+	program->number = glCreateProgram();
+	glAttachShader(program->number, vertex);
+	glAttachShader(program->number, fragment);
+	glBindAttribLocation(program->number, ATTRIBUTE_CORNER, "corner");
+	glLinkProgram(program->number);
+	glDeleteShader(vertex);
+	glDeleteShader(fragment);
+	glGetProgramiv(program->number, GL_LINK_STATUS, &linked);
+	if (!linked)
+	{
+		char log[1024] = "";
+
+		glGetProgramInfoLog(program->number, sizeof(log), NULL, log);
+		fprintf(stderr, "gl: the shader does not link: %s\n", log);
+		return false;
+	}
+	program->to_pixel = glGetUniformLocation(program->number, "to_pixel");
+	program->to_texture = glGetUniformLocation(program->number, "to_texture");
+	program->last = glGetUniformLocation(program->number, "last");
+	program->times = glGetUniformLocation(program->number, "times");
+	program->picture = glGetUniformLocation(program->number, "picture");
+	program->look = glGetUniformLocation(program->number, "look");
+	program->to_look = glGetUniformLocation(program->number, "to_look");
+	return true;
+}
+
 bool gl_present_open(SDL_Renderer *renderer)
 {
 	const char *const name = SDL_GetRendererName(renderer);
 	const bool es = name && strcmp(name, "opengles2") == 0;
 	const char *const version = es ? "#version 100\n" : "#version 110\n";
-	GLuint vertex, fragment;
-	GLint linked = 0;
 
 	if (gl.tried)
 		return gl.ready;
@@ -127,36 +167,9 @@ bool gl_present_open(SDL_Renderer *renderer)
 		return false;
 	}
 	SDL_FlushRenderer(renderer);    /* (its context the current one) */
-	vertex = compile(GL_VERTEX_SHADER, version, vertex_source);
-	fragment = compile(GL_FRAGMENT_SHADER, version, fragment_source);
-	if (!vertex || !fragment)
+	if (!build(&gl.programs[GL_PRESENT_SMOOTH], version, es ? "#define SWAP_RED_BLUE\n" : "")
+		|| !build(&gl.programs[GL_PRESENT_CRT], version, es ? "#define SWAP_RED_BLUE\n#define LOOK\n" : "#define LOOK\n"))
 		return false;
-	gl.program = glCreateProgram();
-	glAttachShader(gl.program, vertex);
-	glAttachShader(gl.program, fragment);
-	glBindAttribLocation(gl.program, ATTRIBUTE_CORNER, "corner");
-	glLinkProgram(gl.program);
-	glDeleteShader(vertex);
-	glDeleteShader(fragment);
-	glGetProgramiv(gl.program, GL_LINK_STATUS, &linked);
-	if (!linked)
-	{
-		char log[1024] = "";
-
-		glGetProgramInfoLog(gl.program, sizeof(log), NULL, log);
-		fprintf(stderr, "gl: the shader does not link: %s\n", log);
-		return false;
-	}
-	gl.shown = glGetUniformLocation(gl.program, "shown");
-	gl.part = glGetUniformLocation(gl.program, "part");
-	gl.texels = glGetUniformLocation(gl.program, "texels");
-	gl.times = glGetUniformLocation(gl.program, "times");
-	gl.turned = glGetUniformLocation(gl.program, "turned");
-	gl.crt = glGetUniformLocation(gl.program, "crt");
-	gl.swap = glGetUniformLocation(gl.program, "swap_red_blue");
-	gl.picture = glGetUniformLocation(gl.program, "picture");
-	gl.look = glGetUniformLocation(gl.program, "look");
-	gl.look_texels = glGetUniformLocation(gl.program, "look_texels");
 	gl.swap_red_blue = es;
 	gl.ready = true;
 	fprintf(stderr, "gl: the picture through the GPU's shader (%s)\n", name);
@@ -287,7 +300,11 @@ bool gl_present_draw(SDL_Renderer *renderer, SDL_Texture *texture, const SDL_Rec
 	int out_width = 0, out_height = 0;
 	float texels_x = 0.0f, texels_y = 0.0f, look_texels_x = 1.0f, look_texels_y = 1.0f;
 	GLuint number, look_number = 0;
+	const look_program *const program = &gl.programs[look];
+	/* (from the window's rows, bottom first, to the picture's, top first; turned, the columns the other way) */
+	const float way_x = turned ? -1.0f : 1.0f, way_y = turned ? 1.0f : -1.0f;
 	gl_state state;
+	float left, first;    /* the framebuffer's column and row where the picture's first ones start */
 	int bottom;
 
 	if (!gl.ready || to->w <= 0 || to->h <= 0 || from->w <= 0 || from->h <= 0)
@@ -311,26 +328,31 @@ bool gl_present_draw(SDL_Renderer *renderer, SDL_Texture *texture, const SDL_Rec
 	}
 	keep_state(&state, number, look_number);
 	bottom = out_height - (to->y + to->h);
-	glUseProgram(gl.program);
+	left = (float)(turned ? to->x + to->w : to->x);
+	first = (float)(turned ? bottom : bottom + to->h);
+	glUseProgram(program->number);
 	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
 	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-	glUniform1i(gl.picture, 0);
-	glUniform1i(gl.look, 1);
-	glUniform2f(gl.look_texels, look_texels_x, look_texels_y);
+	glUniform1i(program->picture, 0);
 	if (look_number)
 	{
 		glActiveTexture(GL_TEXTURE1);
 		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
 		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
 		glActiveTexture(GL_TEXTURE0);
+		glUniform1i(program->look, 1);
+		glUniform4f(program->to_look, way_x / look_texels_x, way_y / look_texels_y, -left * way_x / look_texels_x,
+			-first * way_y / look_texels_y);
 	}
-	glUniform4f(gl.shown, (GLfloat)to->x, (GLfloat)bottom, (GLfloat)to->w, (GLfloat)to->h);
-	glUniform4f(gl.part, (GLfloat)from->x, (GLfloat)from->y, (GLfloat)from->w, (GLfloat)from->h);
-	glUniform2f(gl.texels, texels_x, texels_y);
-	glUniform1f(gl.times, (GLfloat)SDL_max(1, SDL_min(to->w / from->w, to->h / from->h)));
-	glUniform1f(gl.turned, turned ? 1.0f : 0.0f);
-	glUniform1f(gl.crt, look == GL_PRESENT_CRT ? 1.0f : 0.0f);
-	glUniform1f(gl.swap, gl.swap_red_blue ? 1.0f : 0.0f);
+	{
+		const float across = way_x * (float)from->w / (float)to->w, down = way_y * (float)from->h / (float)to->h;
+
+		glUniform4f(program->to_pixel, across, down, -left * across, -first * down);
+	}
+	glUniform4f(program->to_texture, 1.0f / texels_x, 1.0f / texels_y, (GLfloat)from->x / texels_x,
+		(GLfloat)from->y / texels_y);
+	glUniform2f(program->last, (GLfloat)from->w - 0.5f, (GLfloat)from->h - 0.5f);
+	glUniform1f(program->times, (GLfloat)SDL_max(1, SDL_min(to->w / from->w, to->h / from->h)));
 	glDisable(GL_SCISSOR_TEST);
 	glDisable(GL_BLEND);
 	glViewport(to->x, bottom, to->w, to->h);
