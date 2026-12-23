@@ -1324,6 +1324,13 @@ merged here; this repository adds console/, the ports and their documents.
   (make_nsp.c's picture_names). Now both do. Checked: the Switch's build on Eden, the page with its pictures, the
   Switch's letters among them; OutRunners NSP's .nsp with tools/check_nsp.py, every hash and both pictures. Not tried:
   a Switch.
+- **The state's hash only when it is asked for** (the decompilation's runtime/src/game.c): since 2.0 every executable
+  worked out the hash of the game's whole state at the end of every frame, and only --hashes reads it. Now
+  program_state_hash works it out when it is called; the headless game's --dump-dir calls it too, as the hash is what
+  copies the video's memories into the board's. The game's logic in a race, ms of processor a frame on a busy PC: 1.40
+  before, 0.04 now. Checked on Windows, before and after, with the hash asked for and without: the arcade's 18
+  scenarios (601,187 frames) and eight of the console's tests (48,000), the same state, picture and sound; the memory
+  dumps at two frames of race_left, the same. The Switch's game builds. Not measured: any device.
 - **Darker lines across a race with CRT on the Switch** (issue 89, 2.0.5): the Switch draws 1280x720, docked too (the
   system makes it the TV's size), 3.2 lines a game row, where 2.0.5's scanline by its place between its row's edges
   came out uneven: 16 rows of the picture up to 11% darker than those beside them, seen on a race's sky and road more
