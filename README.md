@@ -20,6 +20,8 @@ its assets out of it.
   <img src="docs/screenshots/options.png" width="32%" alt="OPTIONS over the title's opening">
   <br>
   <img src="docs/screenshots/two_players.png" width="65%" alt="2 PLAYERS: both seats in one race, side by side">
+  <br>
+  <img src="docs/screenshots/four_players.png" width="65%" alt="Four players on one Switch: the start of the race, a quarter of the screen each">
 </p>
 
 ## Playing it
@@ -34,7 +36,7 @@ rest (`recomplauncher.json`, in each package).
 
 Each device has a package of its own: the game without its assets, and the tool (for Windows, macOS and Linux)
 that makes it on your computer with your ROM set. Each package's name carries the release's version
-(`outrunners-v2.0.5-windows-x64.zip`):
+(`outrunners-v2.0.6-windows-x64.zip`):
 
 - **Nintendo Switch** (`outrunners-VERSION-switch.zip`): OutRunners NSP makes `OutRunners.nsp`, for a console
   with Atmosphere ([ports/switch](ports/switch/README.md)).
@@ -53,7 +55,8 @@ What a tool makes has the game's data in it: it is yours alone, never share it.
 ## The console version
 
 - **ARCADE**: the arcade's game, one player.
-- **2 PLAYERS**: both seats in one race, side by side or one over the other.
+- **2 PLAYERS**: both seats in one race, side by side or one over the other. On the Switch it is **MULTIPLAYER**: up to
+  four players on one console, each with a controller and a quarter of the screen.
 - **NETWORK**: up to four devices on the local network (below).
 - **& KNUCKLES**: CLASSIC (the arcade's game, a little more time), TIME ATTACK (against your fastest run's ghost),
   FULL (all 31 courses in one race), REVERSE (from a goal back to the start).

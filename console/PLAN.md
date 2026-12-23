@@ -1276,6 +1276,8 @@ merged here; this repository adds console/, the ports and their documents.
   Not tried: any device.
 - 2.0.5: the version (CMakeLists.txt; the examples of the packages' names), docs/releases/v2.0.5.md: issues 85, 86 and 87,
   CONTROLS on Android and iOS, the devices' GPU watched; the assets are 2.0.0's.
+- 2.0.6: the version (CMakeLists.txt; the examples of the packages' names), docs/releases/v2.0.6.md: four players on one
+  Switch (issue 35), the CPU's drawing faster, issues 20, 31, 43, 86, 88 and 89; the assets are 2.0.0's.
 - **CRT's scanlines at exactly twice the game's size** (found after 2.0.5, from a question in issue 87): 640x448, an
   Anbernic's and an R36S's always and a Switch's 2 PLAYERS, had none: a row's two lines are at a quarter and three
   quarters of it, as dark as each other. make_crt_overlay gives the first all its light there and takes from the second
