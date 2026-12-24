@@ -4,9 +4,9 @@
  *                 Anbernic build, the output folder), a ROM set dropped on it, a button for the output folder
  *                 and one (or Enter) that makes PORTS (OutRunners NSP's window, ports/switch/nsp/window.c,
  *                 with these rows)
- *    Version:     0.2.0
+ *    Version:     0.2.1
  *    Created:     30-10-2026
- *    Modified:    15-11-2026
+ *    Modified:    23-12-2026
  *    Author:      Sebastian Toyos
  *
  *    license:BSD-3-Clause
@@ -29,6 +29,7 @@
 #include "folder_dialog.h"
 #include "make_ports.h"
 #include "letters.h"
+#include "window_scale.h"
 
 #ifdef _WIN32
 #include <windows.h>
@@ -486,6 +487,7 @@ int ports_window(const char *here)
 	}
 	tool.arrow = SDL_CreateSystemCursor(SDL_SYSTEM_CURSOR_DEFAULT);
 	tool.hand = SDL_CreateSystemCursor(SDL_SYSTEM_CURSOR_POINTER);
+	scale_window(tool.window, tool.renderer, &tool.font, WINDOW_WIDTH, WINDOW_HEIGHT);
 	SDL_SetEventEnabled(SDL_EVENT_DROP_FILE, true);
 	refresh();
 	SDL_ShowWindow(tool.window);
@@ -510,6 +512,7 @@ int ports_window(const char *here)
 				draw();    /* (the bar's next frame) */
 			continue;
 		}
+		SDL_ConvertEventToRenderCoordinates(tool.renderer, &event);    /* (scale_window) */
 		if (event.type == SDL_EVENT_QUIT)
 			running = 0;
 		else if (event.type == SDL_EVENT_DROP_FILE)

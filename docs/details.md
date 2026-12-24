@@ -41,6 +41,20 @@ python tools/check_sound.py
 
 (The first command writes the timed C, which the build then turns into `orunners_sound_reference`.)
 
+**The game around its races.** The scenarios see the game's frames and nothing of what is around them. `tools/check_player.py`
+plays OutRunners's own window port, with no window, as the computer's, the Switch's, Android's and Anbernic's build (their
+defines, on this computer) through SDL's virtual controllers, the keyboard and the touch screen: every setting
+and every control changed from the pages, the game left each way a player can leave it and killed, started again and all
+of it compared; each mode in and out, its pause and a controller pulled out; TIME ATTACK to its record and its ghost; an
+older version's files; a folder that cannot be written; Android's background.
+
+```bash
+python tools/check_player.py
+```
+
+`--only settings` runs the checks whose names start so, `--device switch` one build's, `--no-build` the last builds,
+`--list` names them.
+
 **Other builds.** The same scenarios run on a big-endian build under `qemu-ppc` (`tools/big_endian_scenarios.py`,
 `cmake/powerpc-linux-gnu.cmake`), with `-DORUNNERS_BYTE_ORDER_CHECK=ON` (the state in the V70's byte order on any
 processor), with `-fsanitize=alignment` (`-DORUNNERS_ALIGNMENT_CHECK=ON`) and with AddressSanitizer
@@ -96,10 +110,13 @@ submodule.
 | `noise_report.py` | The measures of the status table |
 | `check_structure.py` | Checks that the C's ifs, loops and switches do what the program's jumps do |
 | `check_scenarios.py` | The scenarios against the reference (no `--help`: an unknown option starts the full run) |
+| `check_player.py` | The game around its races: menus, saved files, controllers, ways out (`ports/sdl/test_player.c`) |
+| `pi4/` | Whether OutRunners keeps 60 frames a second on a Raspberry Pi 4 near its limit, with none ([README](../tools/pi4/README.md)): before each release |
 | `check_sound.py`, `sound_events.py` | The sound against the original's; the sound layer's events |
 | `select_scenarios.py` | The scenarios a change has to run again |
 | `big_endian_scenarios.py`, `width_census.py`, `state_diff.py` | The big-endian build: its scenarios, the census of the original's access widths, a frame's state compared across byte orders |
 | `memory_census.py`, `render_state.py` | Development aids: what each memory access of the C reaches; a state dump's text layer and tile pages as PNG |
+| `check_crt.py`, `crt_check/` | CRT's and CRT SOFT's scanlines, even at every height as an eye adds them up (`check_crt.py v2.0.6`: another version's) |
 | `rom_in_executables.py` | Checks that no executable holds the ROM set's content |
 | `make_routes.py` | Writes the route scenarios (`--car N`: raced with another car, as `route_21`, BAD BOY) |
 | `orunners_rom.py`, `tilesets.py`, `sprite_sheets.py`, `pcm_samples.py`, `palette_census.py`, `read_crossings.py`, `formats/` | The ROM set and the assets' cuts and formats |

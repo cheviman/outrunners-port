@@ -52,7 +52,7 @@ set(SDL_TEST_LIBRARY OFF CACHE BOOL "" FORCE)
 FetchContent_MakeAvailable(SDL3)
 
 add_library(main SHARED ports/sdl/main.c ports/sdl/gl_present.c ports/sdl/gl_mixer.c ports/sdl/forces.c ports/sdl/controls.c ports/sdl/letters.c
-	ports/sdl/touch.c)
+	ports/sdl/kept_files.c ports/sdl/touch.c)
 target_link_libraries(main PRIVATE orunners_game_console orunners_sound SDL3::SDL3)
 
 # The SDK around the NDK (sdk/ndk/<version>), else ANDROID_HOME: the platform's android.jar, the newest

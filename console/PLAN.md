@@ -1278,6 +1278,37 @@ merged here; this repository adds console/, the ports and their documents.
   CONTROLS on Android and iOS, the devices' GPU watched; the assets are 2.0.0's.
 - 2.0.6: the version (CMakeLists.txt; the examples of the packages' names), docs/releases/v2.0.6.md: four players on one
   Switch (issue 35), the CPU's drawing faster, issues 20, 31, 43, 86, 88 and 89; the assets are 2.0.0's.
+- 2.0.7: the version (CMakeLists.txt; the examples of the packages' names), docs/releases/v2.0.7.md: issues 86, 90 and 93
+  and what the audit below found; the assets are 2.0.0's.
+- **What the game keeps, written as it changes** (issue 90: on the Switch OPTIONS' settings were not kept): until 1.2.2
+  they were written as they changed; 1.3.0 (1f881bf) moved it to the game's end, a write to the disk holding a frame.
+  The Switch's menu has no EXIT and its HOME ends a game with no warning, so from then to 2.0.6 it kept no setting, no
+  record and none of DIFFICULTY and TIME; elsewhere the same went for a game that was killed or a machine turned off.
+  Now (ports/sdl/kept_files.c) a file whose contents changed, and stayed so for half a second, is written by a thread
+  from a copy, beside the old one, whose place it takes once whole; what is left goes as the game ends. The
+  bookkeeping's clock, which counts each second, is no reason to write it. On the Switch appletLockExit has the system
+  wait for the game when it is closed from HOME. Every check of a release ended the game by itself: none could see this.
+  Checked with a controller played from a file, settings changed on five of OPTIONS' pages: on Windows the files of a
+  game killed are the same as those of one ended, and read again; killed at nine moments while VOLUME changed, whole
+  each time (once before the first write, no file yet); a write cut short, a folder that takes no new file, a race's
+  bookkeeping; 40 seconds of the title write the EEPROM and the bookkeeping once each, a race's start once more. The
+  Switch's build on Eden, killed: settings kept and read, where 2.0.6's left none. Not tried: a Switch, so neither its
+  close from HOME nor a full card.
+- **What 2.0.6 had lost since 1.2.2** (an audit of every version between, after issue 90; tools/check_player.py is its
+  check: the game's menus, files and ways out played as a player does, as the computer's, the Switch's, Android's and
+  the Anbernic's build). Besides what is kept (above):
+  Android and iOS in the background, since 1.4.0: nothing was saved and a race was not paused. SDL 3 tells
+  SDL_EVENT_WILL_ENTER_BACKGROUND to event watches alone and never queues it, and the port waited for it from
+  SDL_PollEvent: now a watch, for both (app_events, main.c), iOS's drawing with it.
+  Windows, a folder that takes no file (Program Files), since 1.3.2: the game ended as it started, 0xC0000409. The log's
+  freopen failed and left stderr closed, and writing to it ends the program there; it goes to NUL now. Seen with the
+  published 2.0.6, and gone, in OutRunners and OutRunners Arcade.
+  Windows, a scaled screen, since 1.4.0: SDL 3 leaves the screen's scale to the program, and every window was that much
+  smaller. The game's takes it in, to a whole number of times (WINDOW 2X at 125 %: 3 pixels a dot); the first run's and
+  the package tools' are drawn larger (ports/sdl/window_scale.h), the mouse with them. Seen on a screen at 125 %.
+  Found and kept: on a computer a controller with Nintendo's layout has its buttons by their place since 1.4.0 (SDL 3's
+  way), by their letter before. By place is the choice; the Switch itself goes by its own letters in the menus (issue 68).
+  tools/check_player.py: 27 checks right, where 2.0.6 has 7 wrong.
 - **CRT's scanlines at exactly twice the game's size** (found after 2.0.5, from a question in issue 87): 640x448, an
   Anbernic's and an R36S's always and a Switch's 2 PLAYERS, had none: a row's two lines are at a quarter and three
   quarters of it, as dark as each other. make_crt_overlay gives the first all its light there and takes from the second
@@ -1411,6 +1442,67 @@ merged here; this repository adds console/, the ports and their documents.
   Eden's GPU mixes four screens wrong (one colour): the check above sees it and the CPU does them, so the GPU's way is
   not tried on anything like a Switch. Not tried: a Switch, its pace with four above all; outrunners.log there says who
   mixes them and what each machine's frame takes.
+- **Lighter lines across the picture with CRT on the Switch** (issue 93, 2.0.6; darker ones in 2.0.5, issue 89): at 720
+  lines a game row has 3.2. What the two fixes before got wrong:
+  2.0.5 took half a sine by where the line falls between its row's edges, on the texture's numbers. It has waves of two,
+  three and more a row besides its own, and lines this few turn those into slow ones: 48 down the picture of 2.5% of the
+  light (CRT, white), 3.7% once a TV has made it larger. An eye sees some 0.5% of that size.
+  2.0.6 gave each line its light by its place among its row's lines, and was checked by each row's mean of the numbers,
+  even to 0.6%. But 176 rows have three lines, one of them bright, and 48 have four, two bright ones together: a thicker
+  bright line every four or five rows, 9.8% of the light in a wave slower than the rows, and where two of them come
+  nearer, 16 times down the picture, a thin lighter line. The mean of a row does not see how its light is laid out, nor
+  the texture's numbers the light they give; issue 89's "1.3% at the most" was by rows too.
+  Now the light of the lines is one plain wave a row, a cosine at the line's middle, and the texture's numbers are what
+  gives that light on a screen of gamma 2.2 (scanline, main.c): a wave alone, at over two lines a row, has nothing that
+  turns slow. Its depth takes as much light as the sine did, so that the look and crt_soft_scanlines stay: CRT's lines
+  0.76, 1, 0.76 at three a row (0.775, 1, 0.775 before), the mean light 0.51 to 0.52 (0.52 to 0.53).
+  From two to three lines a row the light is even as well, but the scanlines' own strength would come and go down the
+  picture (at 480 lines, 32 times), so they are fainter there, all of them at three and none just over two: 540 lines
+  (2 PLAYERS one over the other at 1080) have 41% of them, 480 lines 14%. At exactly two and under two, as in 2.0.6.
+  Checked with tools/check_crt.py, new: the port's own code, its lines turned into light on white and four greys, at
+  each height from 448 to 2160, both looks, and 720 and 1080 lines as a TV makes 1080 and 2160 of them; the strongest
+  wave slower than the rows, 1% at most, or on dark greys what the screen's 8 bits round. v2.0.5 fails at 680 heights
+  and v2.0.6 at 1705 of the 1713; this passes them all, on white 0.18% at 720 lines and 0.81% at the most on a TV.
+  The title and a race at 1280x720 and 1920x1080, a frame of the game times each version's texture worked out as
+  gl_present.c does, whole and enlarged: with the scanlines blurred as from afar, 2.0.5 shows wide dark bands, 2.0.6
+  thin light lines, this neither.
+  Seen from so near that each line is told from the next, the lines still differ from row to row at 720, as three lines
+  and a bit a row have to. crt_soft_scanlines over 75 can still show bands once a TV has scaled the picture (6% at 100).
+  In the game's own window (Windows, the title and four moments of a race, CRT's picture over SMOOTH's of the same
+  frame): the strongest slow wave at 1280x720 0.14% at the most, 9.8% in 2.0.6; 0.09% at 1920x1080, 0.10% at 640x448,
+  0.02% in 2 PLAYERS side by side at 1080. Not tried: a Switch, a TV; 2 PLAYERS one over the other, by the check alone.
+- **CRT's pace on a Raspberry Pi 4, reproduced** (issue 86, its player's third report: a race at 60, the menus, OPTIONS
+  and the car select at 55 to 57; FULL SCREEN off and on puts the menu at 60 until the next ARCADE game). The two fixes
+  above were made with no way to see the fault. tools/pi4 has one: Mesa's own v3d driver over a made-up Raspberry Pi 4
+  (its GPU's time, from each shader's instructions, and a 60 Hz screen of three buffers), the game played by a script
+  at its own pace. 2.0.6 does there at 1080p with CRT what the player tells, the same menu at 57 or 58 as the game
+  starts, at "60" after FULL SCREEN off and on, and at 58 again after a race. Why:
+  - The menus need a little more than a frame's time of the GPU (16.3 to 22 ms by the model) and the race a little less.
+  - With the screen's pace a late frame holds the game: 4 to 7 of 120 late are 57 or 58 frames a second, and it stays
+    so. At 8 of 120 the clock has the pace, and FULL SCREEN's own late frames or a heavier page are enough for it: it
+    leaves frames out, so the FPS shown says 60 (it counts the frames played) while the screen shows some 50. A race is
+    in time for 120 frames and gives the pace back to the screen. 1.4.5 had the clock's alone.
+  - And the game waited for the GPU besides, 8 to 13 ms a frame in those pages: v3d has it wait when a texture the GPU
+    still reads is written, and gl_mixer.c wrote its records, runs and lists between one layer and the next, four or
+    five waits a frame.
+  What changed, the same pixels: each texture written every frame is one of six in turn (next_texture) and all the rows
+  go up before anything is drawn, so nothing waits; the CPU finds a layer's rows with nothing in them and they are not
+  drawn; and the shaders have the ways that a frame does not need left out when they are built. By the driver's
+  compiler, instructions a pixel in the menu: a tilemap's layer 85 before and 62 now, the mixing 450 and 162, most
+  sprites 230 and 163 to 196, their darkening's cover 12, CRT 44 and 33 (gl_present.c; the window's rim, half a pixel of
+  the game's, is drawn apart). A shader that does not build leaves the one with all the ways.
+  In the made-up Pi 4 at 1080p with CRT, ms of the GPU a frame before and now: the menu 17.0 and 9.7, OPTIONS > VIDEO
+  22.1 and 9.5, the car select 20.6 and 10.2, a race 16.1 and 9.2, the menu after it 16.7 and 9.8; 60 in every scene,
+  the screen's pace all along, none left out, in the five PIXELS at 720p and at 1080p. It is a model: --scale is set by
+  what that player saw, not by a Pi's own clock (tools/pi4/README.md, with how to run it: before each release).
+  The Switch's shaders go without products of whole numbers still (SLOW_PRODUCTS).
+  Checked: the GPU's picture against the CPU's (--gpu-check), 0 pixels differ in 207,854 frames of 31 runs: OpenGL and
+  OpenGL ES (NVIDIA), WIDE (Mesa's software GL, as --script keeps the window 4:3), the Switch's products, and four
+  players' screens. The window's shader before and after, noise for a picture, 11 sizes up to 3840x2160: 2 of 255 apart
+  at the most. The processor's work a frame, the same run: 2.6 ms before and 2.0 now on a PC, with the rows looked at.
+  Windows, the Anbernic and the R36S build with no warnings.
+  The FPS shown still counts the frames played, so with the clock's pace it says 60 whatever the screen shows: not
+  changed. Not tried: a Raspberry Pi 4, nor a Switch.
 
 ## To do
 

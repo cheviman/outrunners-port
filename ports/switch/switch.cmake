@@ -72,7 +72,7 @@ else()
 endif()
 
 add_executable(OutRunners ports/sdl/main.c ports/sdl/gl_present.c ports/sdl/gl_mixer.c ports/sdl/forces.c ports/sdl/controls.c
-	ports/sdl/four_players.c ${ORUNNERS_SECOND_MACHINE})
+	ports/sdl/kept_files.c ports/sdl/four_players.c ${ORUNNERS_SECOND_MACHINE})
 set_source_files_properties(${ORUNNERS_SECOND_MACHINE} PROPERTIES EXTERNAL_OBJECT ON GENERATED ON)
 target_link_libraries(OutRunners PRIVATE orunners_game_console orunners_sound ${ORUNNERS_SWITCH_SDL})
 # a check's build, on an emulator: its game controllers played from tests/pads.txt in the game's folder

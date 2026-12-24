@@ -1,9 +1,9 @@
 /**
  *    Name:        console_draw.h
  *    Description: the console's own sprites in the screen's sprite list (draw.c)
- *    Version:     0.1.0
+ *    Version:     0.1.1
  *    Created:     29-10-2026
- *    Modified:    29-10-2026
+ *    Modified:    23-12-2026
  *    Author:      Sebastian Toyos
  */
 #ifndef ORUNNERS_CONSOLE_DRAW_H
@@ -15,6 +15,11 @@
    y (pixels, the sprite's place as the game's text has it), 'scale' times their 8 x 8 pixels, in the
    colour 'colour' (the entry's colour word, over the font's palette) */
 void console_text(int x, int y, int scale, uint16_t colour, const char *text);
+
+#ifdef ORUNNERS_PLAYER_TEST
+/* A check's (ports/sdl/test_player.c): told of each text drawn, the pause's and the network's wait's too */
+extern void (*console_text_seen)(int x, int y, int scale, uint16_t colour, const char *text);
+#endif
 
 /* The width 'text' takes at 'scale', in pixels */
 int console_text_width(const char *text, int scale);

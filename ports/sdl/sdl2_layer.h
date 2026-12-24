@@ -1,14 +1,14 @@
 /**
  *    Name:        sdl2_layer.h
  *    Description: the SDL 3 names the window port uses, over SDL 2: for a device whose system has SDL 2 alone
- *    Version:     0.1.1
+ *    Version:     0.1.2
  *    Created:     25-11-2026 (TMNT's port's, 19-11-2026)
- *    Modified:    19-12-2026
+ *    Modified:    23-12-2026
  *    Author:      Sebastian Toyos
  *
  *    license:BSD-3-Clause
  *
- *    The window port (main.c, forces.c, controls.c) is written for SDL 3. Anbernic's H700 handhelds run their stock
+ *    The window port (main.c, forces.c, controls.c, kept_files.c) is written for SDL 3. Anbernic's H700 handhelds run their stock
  *    firmware's own SDL 2.0.12, which draws through its Mali GPU and which no SDL 3 stands in for (sdl2-compat goes
  *    the other way: SDL 2's names over SDL 3), and the R36S's ArkOS its own SDL 2. So their build (ORUNNERS_SDL2_LAYER,
  *    ports/anbernic/anbernic.cmake) takes SDL 3's names from here, each one over the SDL 2 function that did the same
@@ -54,6 +54,12 @@ static inline const char *layer_base_path(void)
 	return base;
 }
 #define SDL_GetBasePath()           layer_base_path()
+
+/* ---- the threads (kept_files.c's) ---- */
+
+#define SDL_AtomicInt               SDL_atomic_t
+#define SDL_GetAtomicInt(atomic)    SDL_AtomicGet(atomic)
+#define SDL_SetAtomicInt(atomic, v) SDL_AtomicSet(atomic, v)
 
 /* ---- the window and the renderer ---- */
 

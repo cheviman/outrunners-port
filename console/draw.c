@@ -2,9 +2,9 @@
  *    Name:        draw.c
  *    Description: the console's own sprites in the screen's sprite list: letters of the game's sprite font,
  *                 at any size
- *    Version:     0.1.0
+ *    Version:     0.1.1
  *    Created:     29-10-2026
- *    Modified:    01-11-2026
+ *    Modified:    23-12-2026
  *    Author:      Sebastian Toyos
  *
  *    license:BSD-3-Clause
@@ -26,6 +26,14 @@
 #define LETTER                  8          /* pixels: the font's letters, as they are */
 #define HALFWAY_COPY            0x3000u    /* the list's copy, drawn between the 30 frames a second */
 #define SIZE_BITS               0x03FFu    /* an entry's screen height and width */
+
+#ifdef ORUNNERS_PLAYER_TEST
+void (*console_text_seen)(int x, int y, int scale, uint16_t colour, const char *text);
+#define TEXT_SEEN(x, y, scale, colour, text) \
+	(console_text_seen ? console_text_seen(x, y, scale, colour, text) : (void)0)
+#else
+#define TEXT_SEEN(x, y, scale, colour, text) ((void)0)
+#endif
 
 int console_text_width(const char *text, int scale)
 {
@@ -113,6 +121,7 @@ void console_text(int x, int y, int scale, uint16_t colour, const char *text)
 
 	if (!text[0] || scale < 1)
 		return;
+	TEXT_SEEN(x, y, scale, colour, text);
 	for (const char *letter = text; *letter; letter++, x += LETTER * scale)
 	{
 		if (SPRITE_LIST_LIMIT(screen) <= sprite + 0x10u)    /* (room for the group's jump after it) */
@@ -149,6 +158,7 @@ static size_t pause_line(uint8_t *list, size_t at, size_t room, int y, int scale
 	const uint32_t size = text_sprite_size | ((uint32_t)SCREEN(SCREEN_1)->sprite_screen_bit << 16);
 	int x = (320 - console_text_width(text, scale)) / 2;
 
+	TEXT_SEEN(x, y, scale, colour, text);
 	for (const char *letter = text; *letter; letter++, x += LETTER * scale)
 	{
 		uint16_t words[8];

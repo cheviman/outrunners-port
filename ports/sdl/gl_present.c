@@ -1,7 +1,7 @@
 /**
  *    Name:        gl_present.c
  *    Description: the picture in the window through the GPU's own shader (gl_present.h)
- *    Version:     0.3.0
+ *    Version:     0.4.0
  *    Created:     19-12-2026
  *    Modified:    23-12-2026
  *    Author:      Sebastian Toyos
@@ -15,7 +15,9 @@
  *    and blue phosphors in turn, and the corners a little darker. (Worked out for each pixel, with its sine, the
  *    look was too much for a Raspberry Pi 4's GPU: issue 81.) It runs for each pixel of the window, the most of
  *    any of the game's: what is the same for them all is worked out before (gl_present_draw), and SMOOTH and CRT
- *    are a program each, with nothing to choose in it (issue 86).
+ *    are a program each, with nothing to choose in it (issue 86). The rectangle's rim, where the picture's edge has
+ *    to be held, is a program of its own: what is inside it, nearly all, does without (33 instructions a pixel on a
+ *    Raspberry Pi 4's GPU for CRT, where it was 44; SMOOTH 25, where it was 34).
  *
  *    GL's functions come from SDL_GL_GetProcAddress (gl_functions.h).
  */
@@ -29,20 +31,39 @@
 
 #define ATTRIBUTE_CORNER 0    /* (the rectangle's corner, -1 to 1: its only vertex attribute) */
 
+/* 'to_pixel' and 'to_look' take a corner to the picture's pixel (and half a one) and to CRT's look's texture there,
+   worked out between the corners by the GPU for the pixels */
 static const char vertex_source[] =
 	"attribute vec2 corner;\n"
+	"#ifndef RIM\n"
+	"uniform vec4 to_pixel;\n"
+	"varying vec2 pixel;\n"
+	"#ifdef LOOK\n"
+	"uniform vec4 to_look;\n"
+	"varying vec2 look_at;\n"
+	"#endif\n"
+	"#endif\n"
 	"void main()\n"
 	"{\n"
 	"	gl_Position = vec4(corner, 0.0, 1.0);\n"
+	"#ifndef RIM\n"
+	"	pixel = corner * to_pixel.xy + to_pixel.zw;\n"
+	"#ifdef LOOK\n"
+	"	look_at = corner * to_look.xy + to_look.zw;\n"
+	"#endif\n"
+	"#endif\n"
 	"}\n";
 
-/* The window's pixel (gl_FragCoord, from the framebuffer's bottom) is found in the picture, its texels from its top
+/* RIM: the window's pixel (gl_FragCoord, from the framebuffer's bottom) is found in the picture, its texels from its top
    left, by 'to_pixel' (its xy times, its zw added; turned half round, or not, by their signs). Then sharp bilinear:
    within a game pixel the texture is read at its middle, but for its last 1/times on each side, where the next
    pixel's colour comes in (the texture's bilinear): the way from the nearest edge between two pixels, 'times' as
    long, to half a pixel at most. 'last' is the middle of the picture's last pixel, 'to_texture' takes a texel of the
    picture to the texture's coordinates, and 'to_look' the window's pixel to CRT's look's. LOOK and SWAP_RED_BLUE are
-   defined where the program is CRT's and where the textures have their red and blue swapped (both of them) */
+   defined where the program is CRT's and where the textures have their red and blue swapped (both of them).
+   Inside the rim, the same place in fewer steps: 'pixel' has half a pixel more, so that its whole part is the edge and
+   the rest the way from it, half a pixel more too; the way 'times' as long goes from 'least' to 'most' (half of 'times',
+   and half a pixel to each side), and 'to_texture' takes that half of 'times' back */
 static const char fragment_source[] =
 	"#ifdef GL_ES\n"
 	"#ifdef GL_FRAGMENT_PRECISION_HIGH\n"
@@ -52,22 +73,40 @@ static const char fragment_source[] =
 	"#endif\n"
 	"#endif\n"
 	"uniform sampler2D picture;\n"
-	"uniform vec4 to_pixel;\n"
 	"uniform vec4 to_texture;\n"
-	"uniform vec2 last;\n"
 	"uniform float times;\n"
 	"#ifdef LOOK\n"
 	"uniform sampler2D look;\n"
+	"#endif\n"
+	"#ifdef RIM\n"
+	"uniform vec4 to_pixel;\n"
+	"uniform vec2 last;\n"
+	"#ifdef LOOK\n"
 	"uniform vec4 to_look;\n"
+	"#endif\n"
+	"#else\n"
+	"uniform float least;\n"
+	"uniform float most;\n"
+	"varying vec2 pixel;\n"
+	"#ifdef LOOK\n"
+	"varying vec2 look_at;\n"
+	"#endif\n"
 	"#endif\n"
 	"void main()\n"
 	"{\n"
+	"#ifdef RIM\n"
 	"	vec2 pixel = gl_FragCoord.xy * to_pixel.xy + to_pixel.zw;\n"
 	"	vec2 edge = floor(pixel + 0.5);\n"
 	"	vec2 at = clamp(edge + clamp((pixel - edge) * times, -0.5, 0.5), vec2(0.5), last);\n"
+	"#ifdef LOOK\n"
+	"	vec2 look_at = gl_FragCoord.xy * to_look.xy + to_look.zw;\n"
+	"#endif\n"
+	"#else\n"
+	"	vec2 at = floor(pixel) + clamp(fract(pixel) * times, least, most);\n"
+	"#endif\n"
 	"	vec3 colour = texture2D(picture, at * to_texture.xy + to_texture.zw).rgb;\n"
 	"#ifdef LOOK\n"
-	"	colour *= texture2D(look, gl_FragCoord.xy * to_look.xy + to_look.zw).rgb;\n"
+	"	colour *= texture2D(look, look_at).rgb;\n"
 	"#endif\n"
 	"#ifdef SWAP_RED_BLUE\n"
 	"	colour = colour.bgr;\n"
@@ -75,11 +114,11 @@ static const char fragment_source[] =
 	"	gl_FragColor = vec4(colour, 1.0);\n"
 	"}\n";
 
-/* A look's program */
+/* A look's program, for the rim or inside it */
 typedef struct look_program
 {
 	GLuint number;
-	GLint to_pixel, to_texture, last, times, picture, look, to_look;
+	GLint to_pixel, to_texture, last, times, least, most, picture, look, to_look;
 } look_program;
 
 static struct
@@ -88,6 +127,7 @@ static struct
 	bool ready;
 	bool swap_red_blue;    /* (SDL's GLES 2 keeps an ARGB texture's bytes as RGBA, its own shader swapping them) */
 	look_program programs[2];    /* (gl_present_look's) */
+	look_program rims[2];
 } gl;
 
 static GLuint compile(GLenum kind, const char *version, const char *defines, const char *source)
@@ -144,6 +184,8 @@ static bool build(look_program *program, const char *version, const char *define
 	program->to_texture = glGetUniformLocation(program->number, "to_texture");
 	program->last = glGetUniformLocation(program->number, "last");
 	program->times = glGetUniformLocation(program->number, "times");
+	program->least = glGetUniformLocation(program->number, "least");
+	program->most = glGetUniformLocation(program->number, "most");
 	program->picture = glGetUniformLocation(program->number, "picture");
 	program->look = glGetUniformLocation(program->number, "look");
 	program->to_look = glGetUniformLocation(program->number, "to_look");
@@ -168,7 +210,10 @@ bool gl_present_open(SDL_Renderer *renderer)
 	}
 	SDL_FlushRenderer(renderer);    /* (its context the current one) */
 	if (!build(&gl.programs[GL_PRESENT_SMOOTH], version, es ? "#define SWAP_RED_BLUE\n" : "")
-		|| !build(&gl.programs[GL_PRESENT_CRT], version, es ? "#define SWAP_RED_BLUE\n#define LOOK\n" : "#define LOOK\n"))
+		|| !build(&gl.rims[GL_PRESENT_SMOOTH], version, es ? "#define RIM\n#define SWAP_RED_BLUE\n" : "#define RIM\n")
+		|| !build(&gl.programs[GL_PRESENT_CRT], version, es ? "#define SWAP_RED_BLUE\n#define LOOK\n" : "#define LOOK\n")
+		|| !build(&gl.rims[GL_PRESENT_CRT], version,
+			es ? "#define RIM\n#define SWAP_RED_BLUE\n#define LOOK\n" : "#define RIM\n#define LOOK\n"))
 		return false;
 	gl.swap_red_blue = es;
 	gl.ready = true;
@@ -293,19 +338,32 @@ static GLuint texture_number(SDL_Texture *texture, float *texels_x, float *texel
 	return (GLuint)number;
 }
 
+/* A rectangle of the picture's in the window ('left' to 'right' and 'bottom' to 'top', of its 'to' in pixels, from its
+   bottom left) as two triangles' corners into 'into' */
+static GLfloat *put_corners(GLfloat *into, const SDL_Rect *to, int left, int right, int bottom, int top)
+{
+	const GLfloat x0 = 2.0f * (GLfloat)left / (GLfloat)to->w - 1.0f, x1 = 2.0f * (GLfloat)right / (GLfloat)to->w - 1.0f;
+	const GLfloat y0 = 2.0f * (GLfloat)bottom / (GLfloat)to->h - 1.0f, y1 = 2.0f * (GLfloat)top / (GLfloat)to->h - 1.0f;
+	const GLfloat corners[12] = { x0, y0, x1, y0, x0, y1, x1, y0, x1, y1, x0, y1 };
+
+	memcpy(into, corners, sizeof(corners));
+	return into + 12;
+}
+
 bool gl_present_draw(SDL_Renderer *renderer, SDL_Texture *texture, const SDL_Rect *from, const SDL_Rect *to,
 	bool turned, gl_present_look look, SDL_Texture *crt_look)
 {
-	static const GLfloat corners[] = { -1.0f, -1.0f, 1.0f, -1.0f, -1.0f, 1.0f, 1.0f, 1.0f };
 	int out_width = 0, out_height = 0;
 	float texels_x = 0.0f, texels_y = 0.0f, look_texels_x = 1.0f, look_texels_y = 1.0f;
 	GLuint number, look_number = 0;
-	const look_program *const program = &gl.programs[look];
+	GLfloat corners[5 * 12], *end;    /* the rim's four sides (or all the rectangle), then what is inside them */
 	/* (from the window's rows, bottom first, to the picture's, top first; turned, the columns the other way) */
 	const float way_x = turned ? -1.0f : 1.0f, way_y = turned ? 1.0f : -1.0f;
 	gl_state state;
 	float left, first;    /* the framebuffer's column and row where the picture's first ones start */
 	int bottom;
+	int rim_x, rim_y;     /* half a game pixel of the window's, where the picture's edge is held */
+	bool inside;
 
 	if (!gl.ready || to->w <= 0 || to->h <= 0 || from->w <= 0 || from->h <= 0)
 		return false;
@@ -330,36 +388,69 @@ bool gl_present_draw(SDL_Renderer *renderer, SDL_Texture *texture, const SDL_Rec
 	bottom = out_height - (to->y + to->h);
 	left = (float)(turned ? to->x + to->w : to->x);
 	first = (float)(turned ? bottom : bottom + to->h);
-	glUseProgram(program->number);
+	rim_x = (to->w + 2 * from->w - 1) / (2 * from->w);
+	rim_y = (to->h + 2 * from->h - 1) / (2 * from->h);
+	inside = to->w > 2 * rim_x && to->h > 2 * rim_y;
+	if (inside)
+	{
+		end = put_corners(corners, to, 0, to->w, 0, rim_y);
+		end = put_corners(end, to, 0, to->w, to->h - rim_y, to->h);
+		end = put_corners(end, to, 0, rim_x, rim_y, to->h - rim_y);
+		end = put_corners(end, to, to->w - rim_x, to->w, rim_y, to->h - rim_y);
+		put_corners(end, to, rim_x, to->w - rim_x, rim_y, to->h - rim_y);
+	}
+	else
+		end = put_corners(corners, to, 0, to->w, 0, to->h);
 	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
 	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-	glUniform1i(program->picture, 0);
 	if (look_number)
 	{
 		glActiveTexture(GL_TEXTURE1);
 		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
 		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
 		glActiveTexture(GL_TEXTURE0);
-		glUniform1i(program->look, 1);
-		glUniform4f(program->to_look, way_x / look_texels_x, way_y / look_texels_y, -left * way_x / look_texels_x,
-			-first * way_y / look_texels_y);
 	}
-	{
-		const float across = way_x * (float)from->w / (float)to->w, down = way_y * (float)from->h / (float)to->h;
-
-		glUniform4f(program->to_pixel, across, down, -left * across, -first * down);
-	}
-	glUniform4f(program->to_texture, 1.0f / texels_x, 1.0f / texels_y, (GLfloat)from->x / texels_x,
-		(GLfloat)from->y / texels_y);
-	glUniform2f(program->last, (GLfloat)from->w - 0.5f, (GLfloat)from->h - 0.5f);
-	glUniform1f(program->times, (GLfloat)SDL_max(1, SDL_min(to->w / from->w, to->h / from->h)));
 	glDisable(GL_SCISSOR_TEST);
 	glDisable(GL_BLEND);
 	glViewport(to->x, bottom, to->w, to->h);
 	glBindBuffer(GL_ARRAY_BUFFER, 0);
 	glVertexAttribPointer(ATTRIBUTE_CORNER, 2, GL_FLOAT, GL_FALSE, 0, corners);
 	glEnableVertexAttribArray(ATTRIBUTE_CORNER);
-	glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+	for (int part = 0; part <= (int)inside; part++)
+	{
+		const look_program *const program = part ? &gl.programs[look] : &gl.rims[look];
+		const float across = way_x * (float)from->w / (float)to->w, down = way_y * (float)from->h / (float)to->h;
+		const float times = (float)SDL_max(1, SDL_min(to->w / from->w, to->h / from->h));
+		/* (inside the rim from a corner, -1 to 1, not from the framebuffer's pixels: half the rectangle a unit, from its
+		   middle) */
+		const float half_x = part ? 0.5f * (float)to->w : 1.0f, half_y = part ? 0.5f * (float)to->h : 1.0f;
+		const float middle_x = part ? (float)to->x + half_x : 0.0f, middle_y = part ? (float)bottom + half_y : 0.0f;
+		const float more = part ? 0.5f : 0.0f, back = part ? 0.5f * times : 0.0f;
+
+		glUseProgram(program->number);
+		glUniform1i(program->picture, 0);
+		if (look_number)
+		{
+			const float look_x = way_x / look_texels_x, look_y = way_y / look_texels_y;
+
+			glUniform1i(program->look, 1);
+			glUniform4f(program->to_look, look_x * half_x, look_y * half_y, (middle_x - left) * look_x,
+				(middle_y - first) * look_y);
+		}
+		glUniform4f(program->to_pixel, across * half_x, down * half_y, (middle_x - left) * across + more,
+			(middle_y - first) * down + more);
+		glUniform4f(program->to_texture, 1.0f / texels_x, 1.0f / texels_y, ((GLfloat)from->x - back) / texels_x,
+			((GLfloat)from->y - back) / texels_y);
+		glUniform1f(program->times, times);
+		if (part)
+		{
+			glUniform1f(program->least, 0.5f * times - 0.5f);
+			glUniform1f(program->most, 0.5f * times + 0.5f);
+		}
+		else
+			glUniform2f(program->last, (GLfloat)from->w - 0.5f, (GLfloat)from->h - 0.5f);
+		glDrawArrays(GL_TRIANGLES, part ? 24 : 0, part ? 6 : (GLsizei)((end - corners) / 2));
+	}
 	put_state_back(&state);
 	return true;
 }

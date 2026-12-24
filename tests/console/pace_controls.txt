@@ -1,0 +1,4 @@
+# The car select's and the start's (with pace_actions.txt's actions)
+2400 press start1
+2480 press start1
+2540 press start1

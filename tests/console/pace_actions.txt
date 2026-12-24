@@ -1,0 +1,22 @@
+# The scenes of the pace (tools/pi4/pi4_check.py): the title's menu, OPTIONS, its VIDEO page, FULL SCREEN off and on,
+# back to the menu, ARCADE's car select and race; pi4_check.py's TEST_QUIT quits the race, to the menu again
+600 start
+840 down
+860 down
+880 down
+900 down
+920 accept
+1140 down
+1160 down
+1180 down
+1200 accept
+1380 down
+1400 right
+1460 right
+1680 back
+1700 back
+1960 up
+1980 up
+2000 up
+2020 up
+2040 accept

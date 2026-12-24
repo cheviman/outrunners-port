@@ -1,9 +1,9 @@
 /**
  *    Name:        gl_functions.h
  *    Description: the few names, numbers and functions of OpenGL and OpenGL ES the window port's shaders use
- *    Version:     0.1.2
+ *    Version:     0.1.3
  *    Created:     19-12-2026
- *    Modified:    20-12-2026
+ *    Modified:    23-12-2026
  *    Author:      Sebastian Toyos
  *
  *    license:BSD-3-Clause
@@ -91,6 +91,7 @@ typedef char GLchar;
 #define GL_R32UI                         0x8236
 #define GL_RG8UI                         0x8238
 #define GL_RG_INTEGER                    0x8228
+#define GL_RG16UI                        0x823A
 #define GL_COLOR_ATTACHMENT1             0x8CE1
 #define GL_COLOR_ATTACHMENT2             0x8CE2
 #define GL_MAX_TEXTURE_SIZE              0x0D33

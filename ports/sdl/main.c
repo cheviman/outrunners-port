@@ -2,7 +2,7 @@
  *    Name:        main.c
  *    Description: the game in a window: SDL2 shows its screens, plays its sound, reads the controls and
  *                 keeps the pace, around the same game and board the headless runs check
- *    Version:     0.1.15
+ *    Version:     0.1.16
  *    Created:     21-10-2026
  *    Modified:    23-12-2026
  *    Author:      Sebastian Toyos
@@ -104,6 +104,9 @@
 #ifdef ORUNNERS_FOUR_TEST
 #include "test_pads.h"     /* (a check's: game controllers played from a file) */
 #endif
+#ifdef ORUNNERS_SCREEN_TEST
+#include "test_screen.h"   /* (a check's: a screen and a GPU made up, tools/pi4) */
+#endif
 #if defined(ORUNNERS_CONSOLE) && !defined(ORUNNERS_HANDHELD)
 #define WHEEL_SETUP    /* OPTIONS > STEERING's SET UP WHEEL: a computer's (wheel_setup.c, wheel_extras.c) */
 #include "wheel_setup.h"
@@ -115,6 +118,7 @@
 #include <SDL3/SDL_main.h>      /* (the program's start as each platform has it: WinMain, Android's activity) */
 #include "gl_present.h"         /* (SMOOTH's and CRT's shader, on SDL 3's GL renderers) */
 #endif
+#include "kept_files.h"         /* (what the game keeps, written as it changes) */
 #include "gl_mixer.h"           /* (the frames mixed on the GPU: SDL 3's GL renderers, SDL 2's OpenGL ES one) */
 
 #ifdef __SWITCH__
@@ -232,7 +236,6 @@ static int screen_pace_lost;          /* what screen_paced was where frames late
 static int frames_in_time;            /* the clock's pace: the frames in a row not left out (frame_behind) */
 static char eeprom_path[1024];
 static char backup_ram_path[1024];
-static uint8_t backup_ram_saved[BACKUP_RAM_SIZE];    /* as the board's memory had it when it was saved or loaded */
 static s32_script *script;
 static bool fast;
 static FILE *hashes;
@@ -270,24 +273,17 @@ static int brake[SEATS];
 /* ---- files ---- */
 
 /* The EEPROM's 64 words, each low byte first: the file is the same on a processor of either byte order */
-static void save_eeprom(void)
+static size_t eeprom_contents(uint8_t *bytes, bool whole)
 {
-	uint8_t bytes[S32_EEPROM_WORDS * 2];
-	FILE *output;
-
-	if (script || !s32_board.eeprom.dirty)    /* (a script starts from a blank EEPROM: the player's stays) */
-		return;
-	output = fopen(eeprom_path, "wb");
-	if (!output)
-		return;
+	(void)whole;
+	if (script)    /* (a script starts from a blank EEPROM: the player's stays) */
+		return 0;
 	for (int word = 0; word < S32_EEPROM_WORDS; word++)
 	{
 		bytes[word * 2] = (uint8_t)s32_board.eeprom.data[word];
 		bytes[word * 2 + 1] = (uint8_t)(s32_board.eeprom.data[word] >> 8);
 	}
-	fwrite(bytes, 1, sizeof(bytes), output);
-	fclose(output);
-	s32_board.eeprom.dirty = false;
+	return S32_EEPROM_WORDS * 2;
 }
 
 static void load_eeprom(void)
@@ -309,28 +305,25 @@ static void load_eeprom(void)
    E000-FDFF (700000-701DFF) when it starts, and the game clears 701FFF. MAME keeps none of it. The
    bookkeeping is halfwords (bookkeeping_checksum sums it so: symbols.txt), which the board's memory keeps in the
    host's order; the file has each one low byte first, as the V70 holds it, the same on a processor of either
-   byte order */
-static void save_backup_ram(void)
+   byte order. The time the board has been on counts up in it each second (bookkeeping_total_time, 32 bits), and its
+   copy and both checksums with it: no reason by itself to write the file */
+static size_t backup_ram_contents(uint8_t *bytes, bool whole)
 {
+	static const uint8_t clock_words[] = { 0x00, 0x08, 0x09, 0x3f, 0x46, 0x47 };
 	const uint8_t *kept = &s32_board.shared_ram[BACKUP_RAM_START];
-	uint8_t bytes[BACKUP_RAM_SIZE];
 	uint16_t halfword;
-	FILE *output;
 
-	if (script || memcmp(kept, backup_ram_saved, BACKUP_RAM_SIZE) == 0)    /* (a script's stays apart too) */
-		return;
-	output = fopen(backup_ram_path, "wb");
-	if (!output)
-		return;
+	if (script)    /* (a script's stays apart too) */
+		return 0;
 	for (int at = 0; at < BACKUP_RAM_SIZE; at += 2)
 	{
 		memcpy(&halfword, &kept[at], sizeof(halfword));
 		bytes[at] = (uint8_t)halfword;
 		bytes[at + 1] = (uint8_t)(halfword >> 8);
 	}
-	if (fwrite(bytes, 1, BACKUP_RAM_SIZE, output) == BACKUP_RAM_SIZE)
-		memcpy(backup_ram_saved, kept, BACKUP_RAM_SIZE);
-	fclose(output);
+	for (size_t word = 0; !whole && word < sizeof(clock_words); word++)
+		bytes[clock_words[word] * 2] = bytes[clock_words[word] * 2 + 1] = 0;
+	return BACKUP_RAM_SIZE;
 }
 
 static void load_backup_ram(void)
@@ -348,7 +341,6 @@ static void load_backup_ram(void)
 			const uint16_t halfword = (uint16_t)(bytes[at] | bytes[at + 1] << 8);
 			memcpy(&kept[at], &halfword, sizeof(halfword));
 		}
-		memcpy(backup_ram_saved, kept, BACKUP_RAM_SIZE);
 	}
 	fclose(input);
 }
@@ -379,7 +371,7 @@ static int screens_shown(void)
 #ifdef SDL_PLATFORM_IOS
 /* ---- iOS and iPadOS (ports/ios, as TMNT's port's) ---- */
 
-static bool ios_background;    /* the app gone to the background (ios_app_events): nothing drawn there */
+static bool ios_background;    /* the app gone to the background (app_events): nothing drawn there */
 
 /* The app's Documents folder, which the Files app shows as the app's own (Info.plist's UIFileSharingEnabled and
    LSSupportsOpeningDocumentsInPlace): where the player puts orunners.zip, and the folder of what the game keeps
@@ -393,19 +385,6 @@ static char *ios_documents(void)
 	if (folder)
 		snprintf(folder, length, "%s/Documents/", home ? home : "");
 	return folder;
-}
-
-/* The app going to the background and coming back, as SDL sends them (an event watch: at once, before the frame's
-   events are read, as iOS may give the app no more time): from SDL_EVENT_WILL_ENTER_BACKGROUND to
-   SDL_EVENT_DID_ENTER_FOREGROUND nothing is drawn (present), an app's GPU work being refused there */
-static bool ios_app_events(void *data, SDL_Event *event)
-{
-	(void)data;
-	if (event->type == SDL_EVENT_WILL_ENTER_BACKGROUND)
-		ios_background = true;
-	else if (event->type == SDL_EVENT_DID_ENTER_FOREGROUND)
-		ios_background = false;
-	return true;
 }
 
 /* The width of each of the screen's sides the notch or the Dynamic Island takes in landscape (the window's safe
@@ -616,28 +595,32 @@ static int scaled_times;
 static SDL_Texture *crt_overlay;
 static int crt_width, crt_height, crt_rows, crt_soft;
 
-/* How bright a line of a picture of 'height' lines is, its game row's scanline: 1 in the row's middle, less toward its
-   edges. By its place among the row's lines, not by where it falls between the row's edges: at a size that is no whole
-   number of times the game's (720 or 1080 lines, a window of any size) that place drifts from row to row, and with it
-   the scanlines came and went down the picture. A row of two lines (640x448: an Anbernic, an R36S, a Switch's 2
-   PLAYERS) has them as far from its middle, as dark as each other, and no scanline showed: the first keeps all its
-   light and the second gives up what both did. Under two lines a row there is no room for a scanline: none */
-static double scanline(int y, int height, int rows)
+/* What a line of a picture of 'height' lines keeps of its numbers for its game row's scanline: all in the row's middle,
+   less toward its edges. The eye adds up the light of the lines, and few sizes are a whole number of times the game's:
+   the lines fall on another place of each row, and whatever the scanline has besides one plain wave a row comes out as
+   bands down the picture, darker lines (issue 89, a sine's half on the numbers) or lighter ones (issue 93, by the line's
+   place among its row's). So the light is that one wave, a cosine by where the line's middle falls between its row's
+   edges, and the numbers are what gives that light on a screen: no size has bands (tools/check_crt.py). The wave's
+   depth, SCANLINE_DEPTH of 'dark', is the one that takes as much light as the sine did.
+   Under three lines a row the lines are too few to draw the wave alike in each row, and it would come and go down the
+   picture, more slowly the nearer to two: it is fainter there, none just over two. Two lines a row (640x448: an
+   Anbernic, an R36S, a Switch's 2 PLAYERS) are both as far from the middle, as dark as each other: the first keeps all
+   its light and the second gives up what both would. Under two there is no room for a scanline: none */
+#define SCREEN_GAMMA 2.2      /* (a screen's light, of its numbers from 0 to 1) */
+#define SCANLINE_DEPTH 1.55
+
+static double scanline(int y, int height, int rows, double dark)
 {
-	const int row = (int)((2 * (int64_t)y + 1) * rows / (2 * (int64_t)height));
-	int first = y, end = y + 1;
-	double middle;
+	const double lines = (double)height / rows;
+	double depth, dimmed;
 
 	if (height < 2 * rows)
 		return 1.0;
-	while (first > 0 && (2 * (int64_t)first - 1) * rows / (2 * (int64_t)height) == row)
-		first--;
-	while (end < height && (2 * (int64_t)end + 1) * rows / (2 * (int64_t)height) == row)
-		end++;
-	middle = sin(3.14159265358979 * (y - first + 0.5) / (end - first));
-	if (end - first > 2)
-		return middle;
-	return y == first ? 1.0 : 2.0 * middle - 1.0;
+	if (height == 2 * rows)
+		return y % 2 ? 1.0 - dark * (2.0 - sqrt(2.0)) : 1.0;
+	depth = (1.0 - pow(1.0 - dark, SCANLINE_DEPTH)) * SDL_min(1.0, lines - 2.0);
+	dimmed = 0.5 + 0.5 * cos(2.0 * 3.14159265358979 * (y + 0.5) / lines);    /* 1 at the row's edges, 0 in its middle */
+	return pow(1.0 - depth * dimmed, 1.0 / SCREEN_GAMMA);
 }
 
 /* For each pixel of the shown picture: its game row's scanline, the column's phosphor (red, green, blue in turn), and
@@ -661,7 +644,7 @@ static void make_crt_overlay(int width, int height, int rows, int soft)
 		return;
 	for (int y = 0; y < height; y++)
 	{
-		const double scan = 1.0 - look->scanline_dark * (1.0 - scanline(y, height, rows));
+		const double scan = scanline(y, height, rows, look->scanline_dark);
 		const double dy = (2.0 * y / height - 1.0);
 
 		for (int x = 0; x < width; x++)
@@ -697,6 +680,31 @@ static bool pause_requested;
 static bool pause_shown;            /* the window shows pause_pixels, not the game's frame */
 static uint32_t pause_pixels[SEATS][S32_VIDEO_MAX_WIDTH * S32_VIDEO_HEIGHT];
 static int pause_widths[SEATS];
+
+#if defined(__ANDROID__) || defined(SDL_PLATFORM_IOS) || defined(ORUNNERS_PLAYER_BACKGROUND)
+#define APP_BACKGROUND
+/* The app going to the background and coming back: Android or iOS may end it there, so what it keeps is written, and a
+   race waits, paused. An event watch, since SDL 3 tells these to the watches alone and never queues them
+   (SDL_PollEvent does not see them). On iOS nothing is drawn there either (present), an app's GPU work being refused */
+static bool app_events(void *data, SDL_Event *event)
+{
+	(void)data;
+	if (event->type == SDL_EVENT_WILL_ENTER_BACKGROUND)
+	{
+#ifdef SDL_PLATFORM_IOS
+		ios_background = true;
+#endif
+		kept_files_save();
+		if (!pause_shown && console_can_pause())
+			pause_requested = true;
+	}
+#ifdef SDL_PLATFORM_IOS
+	else if (event->type == SDL_EVENT_DID_ENTER_FOREGROUND)
+		ios_background = false;
+#endif
+	return true;
+}
+#endif
 #endif
 
 #ifdef ORUNNERS_TOUCH
@@ -828,7 +836,11 @@ static void apply_vsync(void)
 	static int interval = -1;
 	static float shown_hz;
 	const SDL_DisplayMode *const mode = window ? SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(window)) : NULL;
+#ifdef ORUNNERS_SCREEN_TEST
+	const float hz = mode ? TEST_SCREEN_HZ : 0.0f;
+#else
 	const float hz = mode ? mode->refresh_rate : 0.0f;
+#endif
 	const int refreshes = (int)(hz / S32_FRAME_RATE + 0.5f);
 	int wanted = 0, paced = 0;
 
@@ -1032,6 +1044,9 @@ static void present(SDL_Rect source)
 	test_pads_picture(renderer);
 #endif
 	SDL_RenderPresent(renderer);
+#ifdef ORUNNERS_SCREEN_TEST
+	test_screen_present(renderer, screen_paced != 0, program_frames(), frames_left_out);
+#endif
 }
 
 #ifdef ORUNNERS_CONSOLE
@@ -1757,20 +1772,18 @@ static int window_width, window_height;    /* the picture the window was last si
 
 static const char *const pixel_names[PIXELS_KINDS] = { "sharp", "smooth", "bilinear", "crt", "crt_soft" };
 
-static bool settings_unsaved;    /* OPTIONS changed them since the file was written */
+static bool settings_changed;    /* OPTIONS changed them: the file is the player's as it is until then */
 
-static void save_window_settings(void)
+static size_t settings_contents(uint8_t *bytes, bool whole)
 {
 	const console_window *settings = &console_window_settings;
-	FILE *output;
+	int length;
 
-	if (script || !settings_unsaved)
-		return;
-	settings_unsaved = false;
-	output = fopen(settings_path, "w");
-	if (!output)
-		return;
-	fprintf(output, "window_scale=%d\nfull_screen=%d\npixels=%s\ncrt_soft_scanlines=%d\ncrt_soft_mask=%d\n"
+	(void)whole;
+	if (script || !settings_changed)
+		return 0;
+	length = snprintf((char *)bytes, KEPT_FILE_MOST, "window_scale=%d\nfull_screen=%d\npixels=%s\n"
+		"crt_soft_scanlines=%d\ncrt_soft_mask=%d\n"
 		"crt_soft_vignette=%d\nwide=%d\nvsync=%d\ntwo_players=%s\nvolume=%d\n"
 		"music_volume=%d\neffects_volume=%d\nvoice_volume=%d\n"
 		"name=%s\nfps=%d\ndead_zone=%d\nsensitivity=%d\nwheel_rotation=%d\nsteering_speed=%d\ncentring=%d\n"
@@ -1783,7 +1796,7 @@ static void save_window_settings(void)
 		settings->dead_zone, settings->sensitivity, settings->wheel_rotation, settings->steering_speed,
 		settings->centring, settings->vibration, settings->tyre_slip, settings->phone_vibration, settings->both_radios,
 		settings->all_songs, settings->room_code);
-	fclose(output);
+	return length > 0 && length < KEPT_FILE_MOST ? (size_t)length : 0;
 }
 
 /* A line of outrunners.ini as the game writes it, "wide=4", from one with spaces before it or around its '=',
@@ -1918,7 +1931,8 @@ static void fix_window_settings(void)
 #endif
 
 /* The window as the settings say: full screen or not, and out of it the picture times window_scale (the
-   largest whole scale under it at which it fits the screen). A game device's window is its screen */
+   largest whole scale under it at which it fits the screen); on Windows, times the screen's own scale too (125 %,
+   200 %: SDL 3 leaves it to the program), to a whole number of times. A game device's window is its screen */
 static void apply_window_settings(void)
 {
 	int width, height;
@@ -1940,6 +1954,9 @@ static void apply_window_settings(void)
 		const SDL_DisplayID display = SDL_GetDisplayForWindow(window);
 		int scale = settings->window_scale;
 
+#ifdef _WIN32
+		scale = (int)SDL_lroundf((float)scale * SDL_max(SDL_GetWindowDisplayScale(window), 1.0f));
+#endif
 		if (SDL_GetDisplayUsableBounds(display ? display : SDL_GetPrimaryDisplay(), &usable))
 			while (scale > 1 && (width * scale > usable.w - 64 || height * scale > usable.h - 64))
 				scale--;
@@ -2161,16 +2178,6 @@ static void read_events(void)
 				program_stop();    /* (back to main, which saves: the game runs on a task's stack, which a
 				                      longjmp to main's does not leave on Windows) */
 				return;
-#if defined(__ANDROID__) || defined(SDL_PLATFORM_IOS)
-			case SDL_EVENT_WILL_ENTER_BACKGROUND:
-				/* (Android or iOS may end the game there: what it keeps is written; a race waits, paused) */
-				save_eeprom();
-				save_backup_ram();
-				save_window_settings();
-				if (console_can_pause())
-					pause_requested = true;
-				break;
-#endif
 #ifdef ORUNNERS_HANDHELD_KEYS
 			case SDL_EVENT_JOYSTICK_BUTTON_DOWN:
 				if (event.jbutton.button == HANDHELD_MENU_BUTTON)
@@ -2551,6 +2558,16 @@ static void read_controls(void)
 			if (scripted_actions[index].frame == s32_board.frame)
 				console_actions(scripted_actions[index].action);
 #endif
+#ifdef ORUNNERS_SCREEN_TEST
+		/* (WIDE as outrunners.ini has it, and what OPTIONS changes, as with a player) */
+		console_set_sides();
+		test_screen_window(window, console_window_settings.full_screen);
+		if (console_window_settings.changed)
+			apply_vsync();
+		console_window_settings.changed = false;
+		if (test_screen_quits(program_frames()))
+			console_quit_game();
+#endif
 		return;
 	}
 #ifdef WHEEL_SETUP
@@ -2589,7 +2606,7 @@ static void read_controls(void)
 		if (console_window_settings.changed)
 		{
 			apply_window_settings();
-			settings_unsaved = true;    /* (written as the game is left: a write to the disk can hold a frame) */
+			settings_changed = true;    /* (written from the next frames on: kept_files.c) */
 			console_window_settings.changed = false;
 		}
 		else
@@ -2916,6 +2933,7 @@ static void run_pause(void)
 		show_screens();    /* (the line chosen, a window resized or put full screen meanwhile) */
 		wait_for_frame();    /* (60 a second, as the game's frames) */
 		console_network_frame();    /* (a network race goes on: this device is still heard) */
+		kept_files_frame();
 	}
 	pause_shown = false;
 	actions_held = held;    /* (the key let go in the race is no action) */
@@ -3314,6 +3332,7 @@ static void on_frame_done(void)
 		first_frame_done = SDL_GetPerformanceCounter();    /* (the pace VSYNC's log gives) */
 
 	/* (in the headless runs' order: the board's hashes, then the sound) */
+	kept_files_frame();
 	if (hashes)
 		fprintf(hashes, "%" PRIu64 " %016" PRIx64 "\n", frame, program_state_hash());
 	if (video_hashes)
@@ -3574,7 +3593,15 @@ static void start_log(void)
 	snprintf(path, sizeof(path), "%s" FILE_NAME ".log", folder);
 	SDL_free(folder);
 	if (!freopen(path, "w", stderr))
+	{
+		/* (a folder that takes no file: stderr is left closed, and on Windows writing to it ends the program) */
+#ifdef _WIN32
+		freopen("NUL", "w", stderr);
+#else
+		freopen("/dev/null", "w", stderr);
+#endif
 		return;
+	}
 	setvbuf(stderr, NULL, _IONBF, 0);    /* (all of it, if the game ends badly) */
 	strftime(when, sizeof(when), "%Y-%m-%d %H:%M:%S", localtime(&now));
 #ifdef ORUNNERS_VERSION
@@ -3909,8 +3936,10 @@ int main(int argc, char **argv)
 	fast = test_pads_open();
 #endif
 	forces_start();    /* (a racing wheel's forces, where the system has SDL's haptic part) */
+#ifdef APP_BACKGROUND
+	SDL_AddEventWatch(app_events, NULL);
+#endif
 #ifdef SDL_PLATFORM_IOS
-	SDL_AddEventWatch(ios_app_events, NULL);    /* (the background, as it comes: nothing drawn there) */
 	SDL_DisableScreenSaver();                   /* (no dimming nor locking while a game controller plays) */
 #endif
 #ifdef ORUNNERS_HANDHELD
@@ -4000,8 +4029,11 @@ int main(int argc, char **argv)
 	saves = saves_folder();
 	snprintf(eeprom_path, sizeof(eeprom_path), "%s" FILE_NAME ".eeprom", saves ? saves : "");
 	snprintf(backup_ram_path, sizeof(backup_ram_path), "%s" FILE_NAME ".bookkeeping", saves ? saves : "");
+	kept_file_open(eeprom_path, eeprom_contents);
+	kept_file_open(backup_ram_path, backup_ram_contents);
 #ifdef ORUNNERS_CONSOLE
 	snprintf(settings_path, sizeof(settings_path), "%s" FILE_NAME ".ini", saves ? saves : "");
+	kept_file_open(settings_path, settings_contents);
 	load_window_settings();
 #ifdef ORUNNERS_HANDHELD
 	fix_window_settings();
@@ -4181,7 +4213,7 @@ int main(int argc, char **argv)
 		SDL_GL_ResetAttributes();
 		window = SDL_CreateWindow(TITLE, 640, 480, SDL_WINDOW_FULLSCREEN);
 	}
-#elif defined(ORUNNERS_PACE_TEST) || defined(ORUNNERS_FOUR_TEST)
+#elif defined(ORUNNERS_PACE_TEST) || (defined(ORUNNERS_FOUR_TEST) && defined(ORUNNERS_HANDHELD))
 	window = SDL_CreateWindow(TITLE, 1280, 720, 0);    /* (a device's game in a computer's window) */
 #elif defined(ORUNNERS_HANDHELD)
 	window = SDL_CreateWindow(TITLE, 640, 480, SDL_WINDOW_FULLSCREEN);    /* (SDL 3's full screen: the desktop's mode) */
@@ -4196,6 +4228,14 @@ int main(int argc, char **argv)
 #endif
 	if (window)
 		apply_window_settings();
+#elif defined(_WIN32)
+	if (window && SDL_GetWindowDisplayScale(window) > 1.0f)    /* (the screen's scale, as apply_window_settings) */
+	{
+		const int scale = (int)SDL_lroundf(WINDOW_SCALE * SDL_GetWindowDisplayScale(window));
+
+		SDL_SetWindowSize(window, screens_shown() * 320 * scale, S32_VIDEO_HEIGHT * scale);
+		SDL_SetWindowPosition(window, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED);
+	}
 #endif
 	renderer = window ? create_renderer() : NULL;
 	texture = renderer ? SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING,
@@ -4284,21 +4324,24 @@ int main(int argc, char **argv)
 		load_eeprom();
 		load_backup_ram();
 	}
+	kept_files_read();
 	program_reset();
 	program_frame_done = on_frame_done;
 	next_frame = SDL_GetPerformanceCounter();
 
+#ifdef __SWITCH__
+	appletLockExit();    /* (closed from HOME, the system waits for the game to end by itself: SDL_EVENT_QUIT) */
+#endif
 	program_run();
 #ifdef ORUNNERS_FOUR_PLAYERS
 	four_players_close();
 #endif
 
-	/* what the game keeps stays in memory while it runs and is written here, as it is left (and where Android
-	   sends it to the background): a write to the disk can take long enough to hold the picture and the sound */
-	save_eeprom();
-	save_backup_ram();
-#ifdef ORUNNERS_CONSOLE
-	save_window_settings();
+	/* what the game keeps is written as it changes (kept_files_frame), since a game can be ended with no warning; here,
+	   and where Android sends it to the background, what changed in the last moment */
+	kept_files_save();
+#ifdef __SWITCH__
+	appletUnlockExit();
 #endif
 	if (hashes)
 		fclose(hashes);

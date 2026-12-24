@@ -56,7 +56,7 @@ set_target_properties(SDL2_device PROPERTIES OUTPUT_NAME SDL2-2.0 SUFFIX ".so.0"
 target_link_options(SDL2_device PRIVATE -Wl,-soname,libSDL2-2.0.so.0)
 
 set(ORUNNERS_ANBERNIC_OUT ${ORUNNERS_BIN_DIR}/${ORUNNERS_HANDHELD_OUT_NAME})    # (PORTS's files, beside OutRunners Anbernic)
-add_executable(OutRunners ports/sdl/main.c ports/sdl/forces.c ports/sdl/controls.c ports/sdl/gl_mixer.c)
+add_executable(OutRunners ports/sdl/main.c ports/sdl/forces.c ports/sdl/controls.c ports/sdl/kept_files.c ports/sdl/gl_mixer.c)
 target_include_directories(OutRunners PRIVATE ${ORUNNERS_SDL2_INCLUDE})
 target_compile_definitions(OutRunners PRIVATE ORUNNERS_SDL2_LAYER)
 target_link_libraries(OutRunners PRIVATE orunners_game_console orunners_sound SDL2_device m)

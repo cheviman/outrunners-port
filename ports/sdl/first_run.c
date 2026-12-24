@@ -3,9 +3,9 @@
  *    Description: the first run: the game's assets out of the player's ROM set, given (--game), found beside
  *                 the game (on macOS beside its .app) or where it keeps its files, or dropped on a window that
  *                 asks for it
- *    Version:     0.2.0
+ *    Version:     0.2.1
  *    Created:     29-10-2026
- *    Modified:    19-12-2026
+ *    Modified:    23-12-2026
  *    Author:      Sebastian Toyos
  *
  *    license:BSD-3-Clause
@@ -15,6 +15,7 @@
  */
 #include "first_run.h"
 #include "letters.h"
+#include "window_scale.h"
 
 #include "game/extract.h"
 
@@ -202,6 +203,7 @@ int first_run(const char *title, const char *base, const char *saves, const char
 		SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION, title, message, NULL);
 		return 0;
 	}
+	scale_window(window, renderer, &font, WINDOW_WIDTH, WINDOW_HEIGHT);
 	SDL_SetEventEnabled(SDL_EVENT_DROP_FILE, true);
 	draw_window(renderer, &font, title, problem, 0);
 	while (running && !done)

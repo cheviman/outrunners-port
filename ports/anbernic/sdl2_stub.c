@@ -2,9 +2,9 @@
  *    Name:        sdl2_stub.c
  *    Description: a stand-in for the handheld's own SDL2 (libSDL2-2.0.so.0) to link the game against: the
  *                 functions the window port calls, by name only
- *    Version:     0.1.4
+ *    Version:     0.1.5
  *    Created:     30-10-2026
- *    Modified:    19-12-2026
+ *    Modified:    23-12-2026
  *    Author:      Sebastian Toyos
  *
  *    license:BSD-3-Clause
@@ -686,5 +686,25 @@ void SDL_RenderFillRect(void)
 
 void SDL_malloc(void);
 void SDL_malloc(void)
+{
+}
+
+void SDL_AtomicGet(void);
+void SDL_AtomicGet(void)
+{
+}
+
+void SDL_AtomicSet(void);
+void SDL_AtomicSet(void)
+{
+}
+
+void SDL_CreateThread(void);
+void SDL_CreateThread(void)
+{
+}
+
+void SDL_WaitThread(void);
+void SDL_WaitThread(void)
 {
 }

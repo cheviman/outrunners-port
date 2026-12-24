@@ -1,11 +1,11 @@
 # Name:        CMakeLists.txt
 # Description: build of the OutRunners runtime and its development tools
-# Version:     0.1.3
+# Version:     0.1.4
 # Created:     11-10-2026
 # Modified:    23-12-2026
 # Author:      Sebastian Toyos
 cmake_minimum_required(VERSION 3.20)
-project(outrunners VERSION 2.0.6 LANGUAGES C CXX)    # (the release's: OPTIONS shows it, the devices' packages carry it)
+project(outrunners VERSION 2.0.7 LANGUAGES C CXX)    # (the release's: OPTIONS shows it, the devices' packages carry it)
 
 # A generator of one configuration (Makefiles, Ninja: Linux's and macOS's by default) given no build type
 # builds the game optimized, as the packages are: without, it is slower (and issue 17's race showed)
@@ -332,7 +332,7 @@ if(ORUNNERS_DECOMPILED AND ORUNNERS_SOUND_DECOMPILED)
 		# executable, .app and window, and the console one beside it, OutRunners. Both make their assets on
 		# their first run from the player's ROM set (ports/sdl/first_run.c), its window written with Kenney
 		# Mini (CC0), a picture beside them, in the .app's Resources on macOS
-		add_executable(orunners WIN32 MACOSX_BUNDLE ports/sdl/main.c ports/sdl/gl_present.c ports/sdl/gl_mixer.c ports/sdl/forces.c ports/sdl/first_run.c
+		add_executable(orunners WIN32 MACOSX_BUNDLE ports/sdl/main.c ports/sdl/gl_present.c ports/sdl/gl_mixer.c ports/sdl/forces.c ports/sdl/kept_files.c ports/sdl/first_run.c
 			ports/sdl/letters.c ports/sdl/font/font.bmp)
 		target_link_libraries(orunners PRIVATE orunners_extract orunners_game orunners_sound ${ORUNNERS_SDL})
 		set_target_properties(orunners PROPERTIES OUTPUT_NAME "OutRunners Arcade"
@@ -341,6 +341,7 @@ if(ORUNNERS_DECOMPILED AND ORUNNERS_SOUND_DECOMPILED)
 		# ChevimanPorts splash after its SEGA presentation, sunset-port's (console/art): pictures beside it, in the
 		# .app's Resources on macOS; OutRunners Arcade has neither)
 		add_executable(outrunners WIN32 MACOSX_BUNDLE ports/sdl/main.c ports/sdl/gl_present.c ports/sdl/gl_mixer.c ports/sdl/forces.c ports/sdl/controls.c
+			ports/sdl/kept_files.c
 			ports/sdl/wheel_setup.c ports/sdl/wheel_extras.c ports/sdl/first_run.c ports/sdl/letters.c
 			ports/sdl/prompts/input_prompts.bmp ports/sdl/font/font.bmp console/art/chevimanports.bmp)
 		target_link_libraries(outrunners PRIVATE orunners_extract orunners_game_console orunners_sound ${ORUNNERS_SDL})
@@ -359,6 +360,14 @@ if(ORUNNERS_DECOMPILED AND ORUNNERS_SOUND_DECOMPILED)
 			target_compile_definitions(orunners_game_console PUBLIC ORUNNERS_HANDHELD ORUNNERS_SCREEN_WIDE)
 			target_compile_definitions(outrunners PRIVATE ORUNNERS_PACE_TEST)
 		endif()
+		# another, Linux's alone: OutRunners with its scripts played on a screen and a Raspberry Pi 4's GPU made up
+		# (ports/sdl/test_screen.c), for tools/pi4/pi4_check.py: the pace of its menus and races near that GPU's limit
+		option(ORUNNERS_SCREEN_TEST "Build OutRunners for tools/pi4's made-up screen and GPU" OFF)
+		if(ORUNNERS_SCREEN_TEST)
+			target_sources(outrunners PRIVATE ports/sdl/test_screen.c)
+			target_compile_definitions(outrunners PRIVATE ORUNNERS_SCREEN_TEST)
+			target_link_libraries(outrunners PRIVATE ${CMAKE_DL_LIBS})
+		endif()
 		# another, Windows' alone: OutRunners as the Switch's build, its three or four players on one device
 		# (ports/sdl/four_players.c) with game controllers played from a file (ports/sdl/test_pads.c). The second
 		# machine is the same libraries in a DLL, whose variables are its own
@@ -372,6 +381,32 @@ if(ORUNNERS_DECOMPILED AND ORUNNERS_SOUND_DECOMPILED)
 			target_sources(outrunners PRIVATE ports/sdl/four_players.c ports/sdl/test_pads.c)
 			target_compile_definitions(outrunners PRIVATE ORUNNERS_FOUR_TEST)
 			target_link_libraries(outrunners PRIVATE orunners_second)
+		endif()
+		# another: OutRunners played from another program, which presses its controls and is told what its screen
+		# says and what it keeps (ports/sdl/test_player.c, tools/check_player.py); a computer's, or in a window of
+		# one the build of the device ORUNNERS_PLAYER_DEVICE names, by its defines
+		option(ORUNNERS_PLAYER_TEST "Build OutRunners to be played by tools/check_player.py" OFF)
+		set(ORUNNERS_PLAYER_DEVICE "" CACHE STRING "With ORUNNERS_PLAYER_TEST: switch, android, anbernic")
+		if(ORUNNERS_PLAYER_TEST)
+			target_sources(outrunners PRIVATE ports/sdl/test_player.c)
+			target_compile_definitions(orunners_game_console PUBLIC ORUNNERS_PLAYER_TEST)
+			target_compile_definitions(outrunners PRIVATE ORUNNERS_FOUR_TEST)    # (its hooks in main.c)
+			if(ORUNNERS_PLAYER_DEVICE STREQUAL "switch")
+				# (its four players apart: ORUNNERS_FOUR_TEST's)
+				target_compile_definitions(orunners_game_console PUBLIC ORUNNERS_HANDHELD ORUNNERS_SCREEN_WIDE
+					ORUNNERS_TWO_PLAYERS ORUNNERS_SYSTEM_EXIT ORUNNERS_CONTROLS_PAGE)
+			elseif(ORUNNERS_PLAYER_DEVICE STREQUAL "android")
+				# (ORUNNERS_PLAYER_BACKGROUND: for main.c's part for Android's and iOS's background)
+				target_sources(outrunners PRIVATE ports/sdl/touch.c)
+				target_compile_definitions(outrunners PRIVATE ORUNNERS_PLAYER_BACKGROUND)
+				target_compile_definitions(orunners_game_console PUBLIC ORUNNERS_HANDHELD ORUNNERS_SYSTEM_EXIT
+					ORUNNERS_SCREEN_WIDE ORUNNERS_TOUCH ORUNNERS_CONTROLS_PAGE)
+			elseif(ORUNNERS_PLAYER_DEVICE STREQUAL "anbernic")
+				target_compile_definitions(orunners_game_console PUBLIC ORUNNERS_HANDHELD ORUNNERS_HANDHELD_KEYS
+					ORUNNERS_CONTROLS_PAGE ORUNNERS_ANBERNIC_BUTTONS)
+			elseif(NOT ORUNNERS_PLAYER_DEVICE STREQUAL "")
+				message(FATAL_ERROR "ORUNNERS_PLAYER_DEVICE: ${ORUNNERS_PLAYER_DEVICE}")
+			endif()
 		endif()
 		set_target_properties(outrunners PROPERTIES OUTPUT_NAME "OutRunners"
 			MACOSX_BUNDLE_BUNDLE_NAME "OutRunners" MACOSX_BUNDLE_GUI_IDENTIFIER io.github.cheviman.outrunners)
