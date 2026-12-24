@@ -1,9 +1,9 @@
 /**
  *    Name:        console_internal.h
  *    Description: what the console build's files share among themselves
- *    Version:     0.1.2
+ *    Version:     0.1.3
  *    Created:     29-10-2026
- *    Modified:    05-12-2026
+ *    Modified:    24-12-2026
  *    Author:      Sebastian Toyos
  */
 #ifndef ORUNNERS_CONSOLE_INTERNAL_H
@@ -104,6 +104,11 @@ void route_select_car_update(void);
 void side_map_update(void);
 void side_map_car_update(void);
 void side_map_sign_update(void);
+
+/* BACK on the car select (car_back.c): the current screen's frame of it, the game's own 'car_select' in it; and
+   what was pressed before it forgotten */
+void console_car_back_run(void (*car_select)(void));
+void console_car_back_forget(void);
 
 /* TIME ATTACK's ghost (ghost.c): a game starts; the left seat's frame during it */
 void console_ghost_start(void);

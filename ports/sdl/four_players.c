@@ -2,9 +2,9 @@
  *    Name:        four_players.c
  *    Description: three or four players on one device: the second machine (second_machine.h) run beside the first one,
  *                 frame by frame, and linked with it in memory
- *    Version:     0.1.0
+ *    Version:     0.1.1
  *    Created:     23-12-2026
- *    Modified:    23-12-2026
+ *    Modified:    24-12-2026
  *    Author:      Sebastian Toyos
  *
  *    license:BSD-3-Clause
@@ -306,6 +306,8 @@ void four_players_link(void)
 	}
 	if (!four.stepping)
 		return;
+	if (console_link_left())
+		four.second->quit_game();    /* (player 1 back to the title from the car select) */
 	console_link_records(first);
 	four.second->link_records(second);
 	console_link_take(second);
@@ -341,6 +343,12 @@ bool four_players_can_pause(void)
 	second = four.second->link_on_road();
 	/* (a machine whose race is over does not hold the other's pause off) */
 	return (first && (second || !four.second->link_playing())) || (second && !console_link_playing());
+}
+
+void four_players_car_back(int seat)
+{
+	if (four_players_on())
+		four.second->car_back(seat);
 }
 
 void four_players_quit(void)

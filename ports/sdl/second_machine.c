@@ -1,9 +1,9 @@
 /**
  *    Name:        second_machine.c
  *    Description: the second copy of the console game, set up and run for the port (second_machine.h)
- *    Version:     0.1.0
+ *    Version:     0.1.1
  *    Created:     23-12-2026
- *    Modified:    23-12-2026
+ *    Modified:    24-12-2026
  *    Author:      Sebastian Toyos
  *
  *    license:BSD-3-Clause
@@ -181,7 +181,7 @@ const second_machine *second_machine_open(void)
 		.sprite_ops_done = s32_video_sprite_ops_done,
 		.tyres_sliding = console_tyres_sliding, .attract_mode = console_attract_mode, .link_on_road = console_link_on_road,
 		.link_take_song = console_link_take_song,
-		.quit_game = console_quit_game, .side_map_shown = console_side_map_shown,
+		.car_back = console_car_back, .quit_game = console_quit_game, .side_map_shown = console_side_map_shown,
 		.side_map_wanted = console_side_map_wanted, .link_start = console_link_start,
 		.link_records = console_link_records, .link_take = console_link_take, .link_playing = console_link_playing,
 		.link_end = console_link_end, .link_restart = console_link_restart

@@ -2,9 +2,9 @@
  *    Name:        console.c
  *    Description: the console build's own versions of the game functions console/replaced.txt lists, and
  *                 what it tells the port
- *    Version:     0.1.10
+ *    Version:     0.1.11
  *    Created:     29-10-2026
- *    Modified:    23-12-2026
+ *    Modified:    24-12-2026
  *    Author:      Sebastian Toyos
  *
  *    license:BSD-3-Clause
@@ -399,6 +399,8 @@ uint32_t check_game_start(uint32_t mode)
 			return back_to_title();
 		}
 	}
+	if (mode != GAME_MODE_PLAY || screen->game_step != 3u)
+		console_car_back_forget();    /* (BACK, pressed elsewhere than on the car select) */
 	if (console.demo_seats & (1u << screen->index))
 	{
 		/* (the network's link has just cleared the race records: the demo race's car, which the right seat's screen
@@ -478,7 +480,12 @@ uint32_t check_game_start(uint32_t mode)
 		return press_start(mode);
 	}
 	if (console_link_on())
-		return mode;    /* (the other machine's players still in their race: the menus once it is over) */
+	{
+		/* (the other machine's players still in their race: the menus once it is over, and what is pressed
+		   meanwhile is not theirs) */
+		console.pressed = 0;
+		return mode;
+	}
 	if (restart.pending && mode >= GAME_MODE_TITLE && mode <= GAME_MODE_RANKING)
 	{
 		/* the pause's RESTART, back at the title: the same game again */
@@ -835,7 +842,8 @@ void console_restart_game(void)
 
 /* The car select (game_mode_play step 3), on a seat a RESTART started: the turntable at the car chosen before
    from its start, as the game puts its default car there, then that car and the transmission chosen before
-   confirmed as the player's START would, the wheel held where it picks them; the game's own elsewhere */
+   confirmed as the player's START would, the wheel held where it picks them; the game's own elsewhere, with BACK
+   (car_back.c) */
 void car_select_run(void)
 {
 	const uint8_t seat = (uint8_t)(1u << screen->index);
@@ -845,7 +853,7 @@ void car_select_run(void)
 
 	if ((restart.choosing & seat) == 0u)
 	{
-		original_car_select_run();
+		console_car_back_run(original_car_select_run);
 		return;
 	}
 	if (state == 4u || state == 5u)

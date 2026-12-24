@@ -2,9 +2,9 @@
  *    Name:        menu.c
  *    Description: the console's menus on the left seat's screen: PRESS START in the attract mode, the title's
  *                 menu, DELUXE, NETWORK with its rooms, and OPTIONS with its pages
- *    Version:     0.1.10
+ *    Version:     0.1.11
  *    Created:     29-10-2026
- *    Modified:    23-12-2026
+ *    Modified:    24-12-2026
  *    Author:      Sebastian Toyos
  *
  *    license:BSD-3-Clause
@@ -72,7 +72,7 @@ enum
 	PAGE_ROOMS,         /* JOIN: the rooms found */
 	PAGE_ROOM,          /* the room hosted or joined */
 	PAGE_SOUND,         /* OPTIONS' SOUND: VOLUME, MUSIC, EFFECTS and VOICE (issue 57) */
-	PAGE_PLAYERS        /* 2 PLAYERS with three game controllers or more: who plays (issue 35) */
+	PAGE_PLAYERS        /* MULTIPLAYER on the Switch: who plays (issue 35) */
 };
 
 #ifdef ORUNNERS_FOUR_PLAYERS
@@ -862,6 +862,8 @@ void console_wheel_setup_cancel(void)
 #define CONTROLS_BOTTOM_Y     210    /* DEFAULTS and BACK */
 #ifdef ORUNNERS_TOUCH
 #define CONTROLS_WAITING_TEXT  "PRESS A BUTTON - TOUCH TO CANCEL"    /* (a phone may have neither key nor button) */
+#elif defined(__SWITCH__)
+#define CONTROLS_WAITING_TEXT  "PRESS A BUTTON"
 #else
 #define CONTROLS_WAITING_TEXT  "PRESS A KEY OR BUTTON"
 #endif
@@ -1253,7 +1255,8 @@ static void room_frame(uint32_t pressed)
 	darken_page();
 }
 
-/* ---- who plays: 2 PLAYERS with three game controllers or more (issue 35) ---- */
+/* ---- who plays: MULTIPLAYER on the Switch, with however many controllers there are, so that those who come
+   late can join (issues 35 and 94) ---- */
 
 static struct
 {
@@ -1362,8 +1365,9 @@ static int players_frame(void)
 	if (players.starting)
 		centred(PAGE_Y + 16 + 6 * PAGE_STEP, 1, colours.title, "JUST A MOMENT PLEASE");
 	else if ((menu.blink++ & 16) == 0)
-		centred(PAGE_Y + 16 + 6 * PAGE_STEP, 1, colours.title, players.failed ? "2 PLAYERS ONLY" : count_bits(players.in) >= 2 ? "START WHEN ALL ARE IN"
-			: "2 PLAYERS OR MORE");
+		centred(PAGE_Y + 16 + 6 * PAGE_STEP, 1, colours.title, count_bits(players.there) < 2 ? "CONNECT ANOTHER CONTROLLER"
+			: players.failed && count_bits(players.there) > 2 ? "2 PLAYERS ONLY"
+			: count_bits(players.in) >= 2 ? "START WHEN ALL ARE IN" : "2 PLAYERS OR MORE");
 	darken_page();
 	return MENU_NOTHING;
 }
@@ -1382,7 +1386,7 @@ void console_controller_actions(int controller, uint32_t pressed)
 
 bool console_players_open(void)
 {
-	return menu.page == PAGE_PLAYERS;
+	return menu.page == PAGE_PLAYERS && count_bits(players.there) > 2;    /* (two need no second machine) */
 }
 
 void console_players_ready(bool ready, bool failed)
@@ -1560,13 +1564,13 @@ int console_menu_frame(uint32_t mode)
 						open_page(PAGE_NONE, 0);
 						return MENU_START_ONE;
 					case MENU_TWO_PLAYERS:
-						if (count_bits(players.there) > 2)
-						{
-							open_players_page();
-							return title_opening() ? MENU_NOTHING : MENU_TITLE;
-						}
+#ifdef ORUNNERS_FOUR_PLAYERS
+						open_players_page();
+						return title_opening() ? MENU_NOTHING : MENU_TITLE;
+#else
 						open_page(PAGE_NONE, 0);
 						return MENU_START_TWO;
+#endif
 					case MENU_NETWORK:
 						open_page(PAGE_NETWORK, 0);
 						return title_opening() ? MENU_NOTHING : MENU_TITLE;

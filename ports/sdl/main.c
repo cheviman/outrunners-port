@@ -2,9 +2,9 @@
  *    Name:        main.c
  *    Description: the game in a window: SDL2 shows its screens, plays its sound, reads the controls and
  *                 keeps the pace, around the same game and board the headless runs check
- *    Version:     0.1.16
+ *    Version:     0.1.17
  *    Created:     21-10-2026
- *    Modified:    23-12-2026
+ *    Modified:    24-12-2026
  *    Author:      Sebastian Toyos
  *
  *    license:BSD-3-Clause
@@ -1114,24 +1114,52 @@ static const prompt key_prompts[] = {
 
 static const prompt button_prompts[] = {
 #ifdef __SWITCH__
-	/* (a Switch's letters: B at the bottom, A at the right, Y at the left and X at the top, issue 68) */
-	{ SDL_GAMEPAD_BUTTON_SOUTH, 0, 5, 1 }, { SDL_GAMEPAD_BUTTON_EAST, 0, 4, 1 },
-	{ SDL_GAMEPAD_BUTTON_WEST, 0, 7, 1 }, { SDL_GAMEPAD_BUTTON_NORTH, 0, 6, 1 },
+	/* a Switch's own (issue 92): B at the bottom, A at the right, Y at the left and X at the top (issue 68), a Pro
+	   Controller's pad (joycon_prompts has the Joy-Con's), - and +, L, R, ZL and ZR, HOME and the capture's */
+	{ SDL_GAMEPAD_BUTTON_SOUTH, 0, 14, 1 }, { SDL_GAMEPAD_BUTTON_EAST, 0, 13, 1 },
+	{ SDL_GAMEPAD_BUTTON_WEST, 0, 16, 1 }, { SDL_GAMEPAD_BUTTON_NORTH, 0, 15, 1 },
+	{ SDL_GAMEPAD_BUTTON_DPAD_UP, 3, 1, 1 }, { SDL_GAMEPAD_BUTTON_DPAD_RIGHT, 3, 2, 1 },
+	{ SDL_GAMEPAD_BUTTON_DPAD_DOWN, 3, 3, 1 }, { SDL_GAMEPAD_BUTTON_DPAD_LEFT, 3, 4, 1 },
+	{ SDL_GAMEPAD_BUTTON_BACK, 20, 13, 1 }, { SDL_GAMEPAD_BUTTON_START, 20, 14, 1 },
+	{ SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, 22, 15, 1 }, { SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, 22, 16, 1 },
+	{ CONTROL_LEFT_TRIGGER, 22, 13, 1 }, { CONTROL_RIGHT_TRIGGER, 22, 14, 1 },
+	{ SDL_GAMEPAD_BUTTON_GUIDE, 20, 2, 1 }, { SDL_GAMEPAD_BUTTON_MISC1, 20, 12, 1 },
 #else
 	{ SDL_GAMEPAD_BUTTON_SOUTH, 0, 4, 1 }, { SDL_GAMEPAD_BUTTON_EAST, 0, 5, 1 },
 	{ SDL_GAMEPAD_BUTTON_WEST, 0, 6, 1 }, { SDL_GAMEPAD_BUTTON_NORTH, 0, 7, 1 },
-#endif
 	{ SDL_GAMEPAD_BUTTON_DPAD_UP, 1, 1, 1 }, { SDL_GAMEPAD_BUTTON_DPAD_RIGHT, 1, 2, 1 },
 	{ SDL_GAMEPAD_BUTTON_DPAD_DOWN, 1, 3, 1 }, { SDL_GAMEPAD_BUTTON_DPAD_LEFT, 1, 4, 1 },
 	{ SDL_GAMEPAD_BUTTON_BACK, 18, 4, 1 }, { SDL_GAMEPAD_BUTTON_START, 18, 5, 1 },
 	{ SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, 18, 7, 1 }, { SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, 18, 8, 1 },
 	{ CONTROL_LEFT_TRIGGER, 18, 9, 1 }, { CONTROL_RIGHT_TRIGGER, 18, 10, 1 },
+	{ SDL_GAMEPAD_BUTTON_GUIDE, 18, 2, 1 }, { SDL_GAMEPAD_BUTTON_MISC1, 18, 6, 1 },
+#endif
 	{ SDL_GAMEPAD_BUTTON_LEFT_STICK, 12, 16, 1 }, { SDL_GAMEPAD_BUTTON_RIGHT_STICK, 14, 16, 1 },
 	{ CONTROL_LEFT_STICK_UP, 12, 9, 1 }, { CONTROL_LEFT_STICK_DOWN, 12, 11, 1 },
 	{ CONTROL_RIGHT_STICK_UP, 14, 9, 1 }, { CONTROL_RIGHT_STICK_RIGHT, 14, 10, 1 },
 	{ CONTROL_RIGHT_STICK_DOWN, 14, 11, 1 }, { CONTROL_RIGHT_STICK_LEFT, 14, 12, 1 },
-	{ SDL_GAMEPAD_BUTTON_GUIDE, 18, 2, 1 }, { SDL_GAMEPAD_BUTTON_MISC1, 18, 6, 1 },
 };
+
+#ifndef ORUNNERS_ANBERNIC_BUTTONS
+/* The left stick turns the wheel always, besides the controls' own buttons: its left and its right */
+static const prompt wheel_prompts[2] = { { 0, 12, 12, 1 }, { 0, 12, 10, 1 } };
+#endif
+
+#ifdef __SWITCH__
+/* A Joy-Con has four buttons where a Pro Controller has its pad */
+static const prompt joycon_prompts[] = {
+	{ SDL_GAMEPAD_BUTTON_DPAD_UP, 22, 9, 1 }, { SDL_GAMEPAD_BUTTON_DPAD_RIGHT, 22, 10, 1 },
+	{ SDL_GAMEPAD_BUTTON_DPAD_DOWN, 22, 11, 1 }, { SDL_GAMEPAD_BUTTON_DPAD_LEFT, 22, 12, 1 },
+};
+
+static bool joycon_buttons(int player)
+{
+	const uint32_t style = hidGetNpadStyleSet((HidNpadIdType)(HidNpadIdType_No1 + player))
+		| (player == 0 ? hidGetNpadStyleSet(HidNpadIdType_Handheld) : 0u);
+
+	return (style & HidNpadStyleTag_NpadFullKey) == 0;
+}
+#endif
 
 /* A DualShock's or a DualSense's own, where they differ: cross, circle, square and triangle (each its button and
    the tile with the rest of its symbol, as the sheet has them), L1, R1, L2 and R2 */
@@ -1215,9 +1243,10 @@ static void draw_prompt(uint32_t *into, const prompt *icon, int x, int y)
 	}
 }
 
+#ifndef __SWITCH__
 /* The player's game controller's buttons as its own: PlayStation's symbols for a DualShock or a DualSense (SDL's
    type of it), else the letters; with no controller, RecompLauncher's RECOMPLAUNCHER_PAD ("playstation" or
-   "xbox", the player's) says which. A handheld's and the Switch's are its own buttons, the letters; a phone's, the
+   "xbox", the player's) says which. A handheld's are its own buttons, the letters; a phone's, the
    controller's it has (ORUNNERS_TOUCH) */
 static bool playstation_buttons(int player)
 {
@@ -1236,21 +1265,34 @@ static bool playstation_buttons(int player)
 	return false;
 #endif
 }
+#endif
 
 /* Each of the shown player's controls' keys and buttons on its line, into the picture 'into' (all of them: one
    that works and is not seen was issue 56's) */
 static void draw_controls(uint32_t *into)
 {
 	const control_binding *bindings = control_bindings[console_controls_player()];
-	const bool playstation = playstation_buttons(console_controls_player());
+#ifdef __SWITCH__
+	const bool others = joycon_buttons(console_controls_player());
+	const prompt *const other_prompts = joycon_prompts;
+	const size_t other_count = SDL_arraysize(joycon_prompts);
+#else
+	const bool others = playstation_buttons(console_controls_player());
+	const prompt *const other_prompts = playstation_prompts;
+	const size_t other_count = SDL_arraysize(playstation_prompts);
+#endif
 
 	for (int control = 0; control < CONTROLS; control++)
 	{
-		const prompt *icon, *first = NULL;
+		const prompt *icon;
 		int shown = 0, x, y;
+#ifndef __SWITCH__
+		const prompt *first = NULL;
+#endif
 
 		if (!console_controls_place(control, &x, &y))
 			continue;
+#ifndef __SWITCH__
 		for (int key = 0; key < CONTROL_KEYS && shown < 2; key++)
 		{
 			icon = find_prompt(key_prompts, SDL_arraysize(key_prompts), bindings[control].keys[key]);
@@ -1260,14 +1302,20 @@ static void draw_controls(uint32_t *into)
 			first = first ? first : icon;
 		}
 		shown = 0;
+#endif
 		for (int button = 0; button < CONTROL_BUTTONS; button++)
 		{
 			const int what = bindings[control].buttons[button];
 
-			icon = playstation ? find_prompt(playstation_prompts, SDL_arraysize(playstation_prompts), what) : NULL;
+			icon = others ? find_prompt(other_prompts, other_count, what) : NULL;
 			if (icon || (icon = find_prompt(button_prompts, SDL_arraysize(button_prompts), what)) != NULL)
 				draw_prompt(into, icon, x + CONSOLE_CONTROLS_BUTTON_X + shown++ * CONSOLE_CONTROLS_BUTTON_STEP, y);
 		}
+#ifndef ORUNNERS_ANBERNIC_BUTTONS
+		if ((control == CONTROL_STEER_LEFT || control == CONTROL_STEER_RIGHT) && shown < CONTROL_BUTTONS)
+			draw_prompt(into, &wheel_prompts[control == CONTROL_STEER_RIGHT],
+				x + CONSOLE_CONTROLS_BUTTON_X + shown * CONSOLE_CONTROLS_BUTTON_STEP, y);
+#endif
 	}
 }
 
@@ -2057,7 +2105,8 @@ static bool can_pause(void)
 #endif
 }
 
-static uint32_t read_actions(const bool *keys)
+/* The menus' actions held on the keyboard and the touch controls, player 1's */
+static uint32_t own_actions(const bool *keys)
 {
 	uint32_t held = 0;
 
@@ -2086,6 +2135,13 @@ static uint32_t read_actions(const bool *keys)
 		held |= touched | ((touched & ACTION_BIT(ACTION_START)) ? PAUSE_BIT : 0);    /* (START pauses a race) */
 	}
 #endif
+	return held;
+}
+
+static uint32_t read_actions(const bool *keys)
+{
+	uint32_t held = own_actions(keys);
+
 	for (int player = 0; player < SEATS; player++)
 		held |= pad_actions(controllers[player]);
 	return held;
@@ -2434,7 +2490,7 @@ static bool holds(int player, SDL_Gamepad *pad, int control)
 
 #ifdef ORUNNERS_CONSOLE
 /* --actions (with --script): the console's menu actions, a line each, as orunners_console_headless takes them: the
-   frame, then up, down, left, right, accept, back or start ('#' starts a comment) */
+   frame, then up, down, left, right, accept, back, start or back2, player 2's BACK ('#' starts a comment) */
 #define MAX_SCRIPTED_ACTIONS 4096
 
 static struct
@@ -2446,7 +2502,7 @@ static size_t scripted_action_count;
 
 static bool load_scripted_actions(const char *path)
 {
-	static const char *const names[ACTIONS] = { "up", "down", "left", "right", "accept", "back", "start" };
+	static const char *const names[ACTIONS + 1] = { "up", "down", "left", "right", "accept", "back", "start", "back2" };
 	char line[256], name[32];
 	unsigned long long frame;
 	FILE *input = fopen(path, "r");
@@ -2459,9 +2515,9 @@ static bool load_scripted_actions(const char *path)
 
 		if (line[0] == '#' || sscanf(line, "%llu %31s", &frame, name) != 2)
 			continue;
-		for (action = 0; action < ACTIONS && strcmp(name, names[action]) != 0; action++)
+		for (action = 0; action <= ACTIONS && strcmp(name, names[action]) != 0; action++)
 			;
-		if (action == ACTIONS)
+		if (action > ACTIONS)
 		{
 			fclose(input);
 			return false;
@@ -2525,6 +2581,35 @@ static int seat_controller(int seat)
 #endif
 }
 
+#ifdef ORUNNERS_CONSOLE
+/* The car select's BACK (console_car_back), as each seat's player newly presses it: with one player any game
+   controller's, 'held' */
+static void tell_car_backs(const bool *keys, uint32_t held)
+{
+	static bool held_before[SEATS];
+
+	for (int seat = 0; seat < SEATS; seat++)
+	{
+		uint32_t own = pad_actions(controllers[seat_controller(seat)]);
+		bool back;
+
+		if (seat == 0)
+			own |= console_both_screens() ? own_actions(keys) : held;
+		back = (own & ACTION_BIT(ACTION_BACK)) != 0;
+		if (back && !held_before[seat])
+		{
+			if (seat < PLAYERS)
+				console_car_back(seat);
+#ifdef ORUNNERS_FOUR_PLAYERS
+			else
+				four_players_car_back(seat - PLAYERS);
+#endif
+		}
+		held_before[seat] = back;
+	}
+}
+#endif
+
 /* Each seat's 315-5296 of a board (chip 0 its left seat, chip 1 its right one); its ports are active low: a cleared
    bit is a pressed button */
 typedef struct
@@ -2581,7 +2666,14 @@ static void read_controls(void)
 #ifdef ORUNNERS_CONSOLE
 		for (size_t index = 0; index < scripted_action_count; index++)
 			if (scripted_actions[index].frame == s32_board.frame)
-				console_actions(scripted_actions[index].action);
+			{
+				const uint32_t action = scripted_actions[index].action;
+
+				if (action == ACTION_BIT(ACTIONS) || action == ACTION_BIT(ACTION_BACK))
+					console_car_back(action == ACTION_BIT(ACTIONS) ? 1 : 0);
+				if (action != ACTION_BIT(ACTIONS))
+					console_actions(action);
+			}
 #endif
 #ifdef ORUNNERS_SCREEN_TEST
 		/* (WIDE as outrunners.ini has it, and what OPTIONS changes, as with a player) */
@@ -2614,6 +2706,7 @@ static void read_controls(void)
 #ifdef ORUNNERS_FOUR_PLAYERS
 		tell_controllers(keys);
 #endif
+		tell_car_backs(keys, held);
 
 		if (can_pause() && (held & ~actions_held & PAUSE_BIT))
 			pause_requested = true;    /* (run_pause, once the frame is done) */

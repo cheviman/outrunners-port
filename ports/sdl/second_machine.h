@@ -1,9 +1,9 @@
 /**
  *    Name:        second_machine.h
  *    Description: a second copy of the console game in the same program: what the port calls of it
- *    Version:     0.1.0
+ *    Version:     0.1.1
  *    Created:     23-12-2026
- *    Modified:    23-12-2026
+ *    Modified:    24-12-2026
  *    Author:      Sebastian Toyos
  *
  *    license:BSD-3-Clause
@@ -82,6 +82,7 @@ typedef struct
 	bool (*attract_mode)(void);
 	bool (*link_on_road)(void);
 	void (*link_take_song)(uint8_t song, bool left_too);
+	void (*car_back)(int seat);
 	void (*quit_game)(void);
 	bool (*side_map_shown)(void);
 	void (*side_map_wanted)(bool wanted);

@@ -1,9 +1,9 @@
 /**
  *    Name:        console.h
  *    Description: what the console build tells the port
- *    Version:     0.1.9
+ *    Version:     0.1.10
  *    Created:     29-10-2026
- *    Modified:    23-12-2026
+ *    Modified:    24-12-2026
  *    Author:      Sebastian Toyos
  */
 #ifndef ORUNNERS_CONSOLE_H
@@ -62,6 +62,12 @@ bool console_quit_requested(void);
    control); QUIT GAME ends the games being played, back to the title */
 bool console_can_pause(void);
 void console_quit_game(void);
+
+/* BACK, newly pressed by the player of seat 'seat' (0 the left): on the car select it lets go of the car they
+   chose, or, player 1's with nobody's chosen, ends the game as console_quit_game does (issue 91). Then, in a race
+   of three or four, console_link_left says so once, for the other machine to end it too */
+void console_car_back(int seat);
+bool console_link_left(void);
 
 /* The pause's RESTART (issue 4), where it is offered (a game the menus started, not the network's): the
    games being played end as QUIT GAME's, and the same game starts again, its cars and transmissions chosen
@@ -143,7 +149,11 @@ enum
    the second's and the game controller buttons' that many pixels to the right, a step each */
 bool console_controls_place(int control, int *x, int *y);
 #define CONSOLE_CONTROLS_SECOND_X    36    /* (room for a key two tiles wide, Enter or Space) */
+#ifdef __SWITCH__
+#define CONSOLE_CONTROLS_BUTTON_X    0     /* (no keyboard: its buttons in the keys' place) */
+#else
 #define CONSOLE_CONTROLS_BUTTON_X    76
+#endif
 #define CONSOLE_CONTROLS_BUTTON_STEP 20    /* (three in the column's 144) */
 
 /* The player whose controls CONTROLS shows (from 0) */
@@ -335,9 +345,9 @@ void console_link_take_song(uint8_t song, bool left_too);
 /* True while the machine shows its attract modes, where a link's race can start */
 bool console_attract_mode(void);
 
-/* Who plays (2 PLAYERS with three game controllers or more, a page of menu.c): the port says each frame which
-   controllers are there (bit 0 the first one's) and what each one newly pressed (ACTION_BITs), and gets the
-   machines ready while the page is open. Two in start 2 PLAYERS on their controllers; three or four are asked for
+/* Who plays (MULTIPLAYER, a page of menu.c): the port says each frame which controllers are there (bit 0 the first
+   one's) and what each one newly pressed (ACTION_BITs), and gets the machines ready while the page is open with
+   three controllers or more (console_players_open). Two in start 2 PLAYERS on their controllers; three or four are asked for
    once (console_players_start: how many, 0 none), when the port says the second machine is ready
    (failed: it has none, no memory for it, and the page has two play) */
 #define CONSOLE_PLAYERS_MOST 4

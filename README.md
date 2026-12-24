@@ -57,6 +57,8 @@ What a tool makes has the game's data in it: it is yours alone, never share it.
 - **ARCADE**: the arcade's game, one player.
 - **2 PLAYERS**: both seats in one race, side by side or one over the other. On the Switch it is **MULTIPLAYER**: up to
   four players on one console, each with a controller and a quarter of the screen.
+- **The car select** has a way back: the menus' back button (B; Escape on the keyboard) lets go of the car a player
+  chose, with the time they had left, and player 1's, with nobody's car chosen, goes back to the title.
 - **NETWORK**: up to four devices on the local network (below).
 - **& KNUCKLES**: CLASSIC (the arcade's game, a little more time), TIME ATTACK (against your fastest run's ghost),
   FULL (all 31 courses in one race), REVERSE (from a goal back to the start).

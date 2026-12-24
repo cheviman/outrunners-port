@@ -3,9 +3,9 @@
  *    Description: a check's player (ORUNNERS_PLAYER_TEST, tools/check_player.py): the game played from another program,
  *                 which presses the game controllers', the keyboard's and the touch screen's controls and is told what
  *                 the screen says and what the game keeps
- *    Version:     0.1.0
+ *    Version:     0.1.1
  *    Created:     23-12-2026
- *    Modified:    23-12-2026
+ *    Modified:    24-12-2026
  *    Author:      Sebastian Toyos
  *
  *    license:BSD-3-Clause
@@ -131,6 +131,8 @@ static void tell(void)
 	printf("{\"frame\":%" PRIu64 ",\"mode\":[%d,%d],\"step\":[%d,%d],\"window\":[%d,%d],\"full\":%d", program_frames(),
 		SCREEN(SCREEN_1)->game_mode, SCREEN(SCREEN_2)->game_mode, SCREEN(SCREEN_1)->game_step, SCREEN(SCREEN_2)->game_step,
 		width, height, window && (SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN) ? 1 : 0);
+	printf(",\"cars\":[%d,%d]", RACE(RACE_1)->state.car_choice_and_model & 0xFFu,
+		RACE(RACE_2)->state.car_choice_and_model & 0xFFu);    /* (0: none chosen) */
 	printf(",\"can_pause\":%d,\"speed\":%d,\"sound\":[%d,%d]", console_can_pause(), RACE(RACE_1)->state.speed,
 		s32_board.shared_ram[0], s32_board.shared_ram[1]);
 	printf(",\"settings\":{\"window_scale\":%d,\"full_screen\":%d,\"pixels\":%d,\"wide\":%d,\"vsync\":%d,\"two_players\":%d,"

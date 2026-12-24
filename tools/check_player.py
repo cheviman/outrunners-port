@@ -1,9 +1,9 @@
 """
 Name:        check_player.py
 Description: OutRunners (the console game) as a player has it around its races: everything changed from the menus, the game ended each way a player can end it, started again and everything compared
-Version:     0.1.0
+Version:     0.1.1
 Created:     23-12-2026
-Modified:    23-12-2026
+Modified:    24-12-2026
 Author:      Sebastian Toyos
 
 Usage: python tools/check_player.py [--game ORUNNERS_ZIP] [--device NAME ...] [--only CHECK ...] [--jobs N]
@@ -433,6 +433,52 @@ def mode(setup, line):
     game.leave("window")
 
 
+def car_back(setup, line):
+    """BACK on the car select (issue 91): a player's lets go of their own car, player 1's with none chosen goes back to
+    the title, and the next game starts and races"""
+    both = line == "2 PLAYERS"
+    game = Game(setup, setup.folder("car-back-" + line.replace(" ", "-")), controllers=2)
+
+    def cars(wanted, press=None, frames=600):
+        """Until the seats that have a car chosen are 'wanted'"""
+        for _ in range(0, frames, 20):
+            if [car != 0 for car in game.state["cars"]] == wanted:
+                return
+            if press:
+                press()
+            game.run(20)
+        raise Wrong(f"the cars chosen {game.state['cars']}, not {wanted}")
+
+    def choosing(player):
+        """Nothing pressed changes: 'player' has no car to let go of, and it is not player 1 alone"""
+        before = game.state["cars"]
+        game.press("b", player, after=60)
+        if game.state["mode"][0] != MODE_PLAY or game.state["cars"] != before:
+            raise Wrong(f"player {player}'s BACK: mode {game.state['mode']}, cars {game.state['cars']}, not {before}")
+
+    game.menu()
+    game.open(line)
+    other = 2 if both else 1
+    for _ in range(3):
+        cars([not both, both], lambda: game.press("start", other))    # (A is the gas, longer to press)
+        if both:
+            choosing(1)
+        game.run(30)
+        game.press("b", other)
+        cars([False, False], frames=60)
+    if both:
+        choosing(2)
+    game.press("b", 1)
+    game.until("PRESS START", 400)
+    game.run(600)
+    if game.state["mode"][0] == MODE_PLAY or "PRESS START" not in game.texts() and game.state["mode"][0] != MODE_TITLE:
+        raise Wrong(f"not at the title: mode {game.state['mode']}, {game.texts()}")
+    game.menu()
+    game.open(line)
+    to_race(game)
+    game.leave("window")
+
+
 def keyboard(setup):
     """The keyboard alone: the menus, a page in and out, a race, its pause and the end"""
     game = Game(setup, setup.folder("keyboard"), controllers=0)
@@ -694,6 +740,8 @@ def checks(device):
     lines = {"pc": ("ARCADE", "2 PLAYERS", "CLASSIC", "TIME ATTACK", "FULL", "REVERSE"), "switch": ("2 PLAYERS",)}
     listed += [("mode-" + line.replace(" ", "-"), lambda setup, line=line: mode(setup, line))
         for line in lines.get(device, ("ARCADE",))]
+    listed += [("car-back-" + line.replace(" ", "-"), lambda setup, line=line: car_back(setup, line))
+        for line in {"pc": ("ARCADE", "2 PLAYERS"), "switch": ("2 PLAYERS",)}.get(device, ())]
     if device == "pc":
         listed.append(("keyboard", keyboard))
     if device == "android":

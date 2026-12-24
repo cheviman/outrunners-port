@@ -32,9 +32,11 @@ Install OutRunners.nsp with your installer. It has the game's data in it: it is 
 
 Playing
 -------
-The console version, its 16:9 picture filling the screen: the left stick or the d-pad steers, ZR or A is
-the gas, ZL or B the brake, R and L shift up and down, Y is the radio, + starts and pauses. MULTIPLAYER
-takes a controller each: two players side by side, three or four in a quarter of the screen each. NETWORK
+The console version, its 16:9 picture filling the screen: the left stick or the d-pad steers, A or Y is the
+gas and B the brake (or the right stick, up and down), R or ZR shifts up and L or ZL down, X is the radio,
+the d-pad's up and down its songs, + starts and pauses; OPTIONS > CONTROLS changes them. On the car select B
+goes back. MULTIPLAYER takes a controller each and asks who plays (A on each one's, then +): two players side
+by side, three or four in a quarter of the screen each. NETWORK
 races up to four devices on the same local network (computers, phones and Switches alike). HOME leaves the
 game. What it writes goes to /switch/outrunners/ on the SD card.
 

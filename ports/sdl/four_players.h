@@ -1,9 +1,9 @@
 /**
  *    Name:        four_players.h
  *    Description: three or four players on one device: the second machine run beside the first one, frame by frame
- *    Version:     0.1.0
+ *    Version:     0.1.1
  *    Created:     23-12-2026
- *    Modified:    23-12-2026
+ *    Modified:    24-12-2026
  *    Author:      Sebastian Toyos
  *
  *    license:BSD-3-Clause
@@ -39,6 +39,9 @@ void four_players_add_sound(int16_t *mix, size_t frames);
    the page of who plays is open. And, the pause over if there was one, the second one's next frame */
 void four_players_link(void);
 void four_players_next_frame(void);
+
+/* console_car_back of the second machine's seat (0 the third player's), while it races */
+void four_players_car_back(int seat);
 
 /* The pause's, on both machines */
 bool four_players_can_pause(void);

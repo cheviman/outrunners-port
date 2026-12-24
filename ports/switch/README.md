@@ -5,14 +5,16 @@ is the same game as on a computer, with what a game console asks for:
 
 - **The picture is WIDE, fixed**: the Switch's screen and a TV are 16:9, and the game's 16:9 picture fills
   them. OPTIONS > VIDEO has its PIXELS alone: SMOOTH, as it starts, SHARP, BILINEAR, CRT, CRT SOFT or CRT ARCADE.
-- **The controls**: the left stick or the d-pad steers, ZR or A is the gas, ZL or B the brake, R and L shift
-  up and down, Y is the radio (the d-pad's up and down its songs), + starts and pauses. OPTIONS >
-  CONTROLS changes them; so does `/switch/outrunners/controls.ini` on the SD card, by hand, a line a control with
-  its buttons after the `|`: `gas = Up | rightstickup, righttrigger, a` and `brake = Down | rightstickdown,
-  lefttrigger, b` give the right stick's up and down the pedals, pressed as far as the stick goes (issue 42).
+- **The controls**: the left stick or the d-pad steers, A or Y is the gas and B the brake (or the right stick, up and
+  down, pressed as far as it goes), R or ZR shifts up and L or ZL down, X is the radio (the d-pad's up and down its
+  songs), + starts and pauses. OPTIONS > CONTROLS shows them with a Switch's own buttons and changes them; so does
+  `/switch/outrunners/controls.ini` on the SD card, by hand, a line a control with up to three buttons after the `|`.
+  Its names are the buttons' places: `a` is the one at the bottom (B), `b` at the right (A), `x` at the left (Y) and
+  `y` at the top (X), so `gas = | b, x, rightstickup` is A, Y and the right stick. A file with the controls of before
+  (2.0.7: ZR the gas, ZL the brake) takes these; one a player had changed stays as it was.
 - **MULTIPLAYER**: two players side by side with a second controller (another pair of Joy-Con or a Pro Controller);
-  three or four with a controller each, in the same race, a quarter of the screen each. With three controllers or more
-  a page asks who plays: A on each one's controller, then +.
+  three or four with a controller each, in the same race, a quarter of the screen each. A page asks who plays, and those
+  who come late can join there: A on each one's controller, then +.
 - **The board's video is drawn on three cores**: the game runs on core 0, the video's rows on cores 1 and 2
   too (`runtime/src/workers.c`, libnx's threads, each on its core); in a one player game only the screen
   shown is drawn (`s32_video_show_screens`).

@@ -3,9 +3,9 @@
  *    Description: runs the game with no screen or sound, with the controls a script drives, and writes a
  *                 hash of the board state (and of the frames the video draws) after every frame, in the
  *                 format tools/core/system32/reference/s32ref uses
- *    Version:     0.1.3
+ *    Version:     0.1.4
  *    Created:     11-10-2026
- *    Modified:    21-12-2026
+ *    Modified:    24-12-2026
  *    Author:      Sebastian Toyos
  *
  *    license:BSD-3-Clause
@@ -454,7 +454,8 @@ static uint64_t quit_frame;       /* --quit: the pause's QUIT GAME picked at tha
 
 static const char *load_actions(const char *path)
 {
-	static const char *const names[ACTIONS] = { "up", "down", "left", "right", "accept", "back", "start" };
+	/* (back2: player 2's BACK, which is the car select's alone) */
+	static const char *const names[ACTIONS + 1] = { "up", "down", "left", "right", "accept", "back", "start", "back2" };
 	char line[256], name[32];
 	unsigned long long frame;
 	FILE *input = fopen(path, "r");
@@ -467,12 +468,12 @@ static const char *load_actions(const char *path)
 
 		if (line[0] == '#' || sscanf(line, "%llu %31s", &frame, name) != 2)
 			continue;
-		for (action = 0; action < ACTIONS && strcmp(name, names[action]) != 0; action++)
+		for (action = 0; action <= ACTIONS && strcmp(name, names[action]) != 0; action++)
 			;
-		if (action == ACTIONS)
+		if (action > ACTIONS)
 		{
 			fclose(input);
-			return "An action is not one of up, down, left, right, accept, back, start.";
+			return "An action is not one of up, down, left, right, accept, back, start, back2.";
 		}
 		actions[action_count].frame = frame;
 		actions[action_count].action = ACTION_BIT(action);
@@ -490,7 +491,16 @@ static void on_controls_update(void)
 #ifdef ORUNNERS_CONSOLE
 	for (size_t index = 0; index < action_count; index++)
 		if (actions[index].frame == s32_board.frame)
+		{
+			if (actions[index].action == ACTION_BIT(ACTIONS))
+			{
+				console_car_back(1);
+				continue;
+			}
+			if (actions[index].action == ACTION_BIT(ACTION_BACK))
+				console_car_back(0);
 			console_actions(actions[index].action);
+		}
 	for (int player = 0; player < 2; player++)
 	{
 		/* the radio's MUSIC, << and >> as the window port has them (console_radio_buttons); a button it pressed is

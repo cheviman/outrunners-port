@@ -1280,6 +1280,26 @@ merged here; this repository adds console/, the ports and their documents.
   Switch (issue 35), the CPU's drawing faster, issues 20, 31, 43, 86, 88 and 89; the assets are 2.0.0's.
 - 2.0.7: the version (CMakeLists.txt; the examples of the packages' names), docs/releases/v2.0.7.md: issues 86, 90 and 93
   and what the audit below found; the assets are 2.0.0's.
+- **The Switch's own controls** (issue 92; Sebas: Kenney's pictures for the Switch, not a computer's): CONTROLS there shows
+  a Switch's buttons (the sheet had them: A, B, X, Y, L, R, ZL, ZR, + and -, a Pro Controller's pad or the Joy-Con's four
+  buttons by what is connected, hidGetNpadStyleSet) and no keyboard's keys, in the page, the defaults or controls.ini.
+  The defaults are its players' (ZL and ZR are no analog triggers): A, Y or the right stick's up the gas, B or its down
+  the brake, R or ZR and L or ZL the shifts, X the radio. controls.ini's version 3, the Switch's alone: a player's
+  buttons that were the defaults take the new ones, others stay. The left stick, which always steers, is shown beside
+  STEER LEFT and RIGHT on every build with one. Checked on Eden with a version 2 file, a player of it changed, and with
+  a Pro Controller and the Joy-Con. Not tried: a Switch.
+- **BACK on the car select** (issue 91; console/car_back.c): the arcade has no way back from it. A player's BACK lets go
+  of the car they chose (its transmission's panels, the attendant, the captions and the other screens' flag as before it)
+  with the time they had left: what the game gives for the transmission is taken back. Player 1's, with no other
+  player's car chosen, ends the game as QUIT GAME does, the race's entries closed first (left open, the title showed
+  the invitation to that race and START joined it). A player already waiting for the others is first not ready for three
+  frames, and lets go only if somebody else is not ready either: with four players the two machines are a frame apart,
+  and one may have started the race meanwhile. In a NETWORK race only one's own car, before being ready. Checked: one,
+  two and four players, B at each of 29 frames around the last player's START (every race starts or waits, none is
+  stuck), the countdown at its end, a game after going back; tools/check_player.py's car-back.
+- **MULTIPLAYER always asks who plays** (issue 94), with one controller or two as well: who comes late joins there. The
+  second machine starts only once a third controller is there. What is pressed during a race of three or four is no longer
+  kept for the title's menu, which opened by itself after it.
 - **What the game keeps, written as it changes** (issue 90: on the Switch OPTIONS' settings were not kept): until 1.2.2
   they were written as they changed; 1.3.0 (1f881bf) moved it to the game's end, a write to the disk holding a frame.
   The Switch's menu has no EXIT and its HOME ends a game with no warning, so from then to 2.0.6 it kept no setting, no

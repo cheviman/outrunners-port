@@ -2,9 +2,9 @@
  *    Name:        controls.c
  *    Description: the keys and game controller buttons of each player's controls of the cabinet, and the
  *                 file that keeps them (controls.ini)
- *    Version:     0.1.1
+ *    Version:     0.1.2
  *    Created:     29-10-2026
- *    Modified:    24-11-2026
+ *    Modified:    24-12-2026
  *    Author:      Sebastian Toyos
  *
  *    license:BSD-3-Clause
@@ -25,8 +25,13 @@
 #define LINE_SIZE  256
 
 /* controls.ini's version: 2 has the triggers among the buttons (1, before, had none, and the triggers
-   pressed the pedals besides) */
-#define FILE_VERSION  2
+   pressed the pedals besides); 3, the Switch's, its own controls and no keys (issue 92) */
+#define TRIGGERS_VERSION  2
+#ifdef __SWITCH__
+#define FILE_VERSION  3
+#else
+#define FILE_VERSION  TRIGGERS_VERSION
+#endif
 
 /* The controls' names in controls.ini */
 static const char *const control_names[CONTROLS] = {
@@ -36,6 +41,7 @@ static const char *const control_names[CONTROLS] = {
 	[CONTROL_START] = "start",
 };
 
+#ifndef __SWITCH__
 /* Player 1 the arrows, Q and A, Space, [ and ], Enter or 1; player 2 IJKL, O and U, H, N and M, 2 */
 static const SDL_Scancode default_keys[CONTROL_PLAYERS][CONTROLS][CONTROL_KEYS] = {
 	{
@@ -53,6 +59,7 @@ static const SDL_Scancode default_keys[CONTROL_PLAYERS][CONTROLS][CONTROL_KEYS] 
 		[CONTROL_SONG_NEXT] = { SDL_SCANCODE_M }, [CONTROL_START] = { SDL_SCANCODE_2 },
 	},
 };
+#endif
 
 /* (a control with one button: none is SDL_GAMEPAD_BUTTON_INVALID, not 0, which is A) */
 #define ONE_BUTTON(first)  { first, NO_BUTTON, NO_BUTTON }
@@ -70,18 +77,40 @@ static const SDL_GamepadButton default_buttons[CONTROLS][CONTROL_BUTTONS] = {
 	[CONTROL_SONG_BACK] = ONE_BUTTON(SDL_GAMEPAD_BUTTON_DPAD_DOWN),
 	[CONTROL_SONG_NEXT] = ONE_BUTTON(SDL_GAMEPAD_BUTTON_DPAD_UP), [CONTROL_START] = ONE_BUTTON(SDL_GAMEPAD_BUTTON_START),
 };
+#elif defined(__SWITCH__)
+/* A Switch's controllers (issue 92): A or Y the gas and B the brake, or the right stick's up and down, as far as it
+   goes (ZL and ZR are buttons, down or up); R or ZR shifts up, L or ZL down; X the music, the pad's down and up the
+   songs, + START. SDL's names are the places': A is at the right (EAST), B at the bottom, X at the top, Y at the
+   left */
+static const SDL_GamepadButton default_buttons[CONTROLS][CONTROL_BUTTONS] = {
+	[CONTROL_STEER_LEFT] = ONE_BUTTON(SDL_GAMEPAD_BUTTON_DPAD_LEFT),
+	[CONTROL_STEER_RIGHT] = ONE_BUTTON(SDL_GAMEPAD_BUTTON_DPAD_RIGHT),
+	[CONTROL_GAS] = { SDL_GAMEPAD_BUTTON_EAST, SDL_GAMEPAD_BUTTON_WEST, CONTROL_RIGHT_STICK_UP },
+	[CONTROL_BRAKE] = { SDL_GAMEPAD_BUTTON_SOUTH, CONTROL_RIGHT_STICK_DOWN, NO_BUTTON },
+	[CONTROL_SHIFT_UP] = { SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, CONTROL_RIGHT_TRIGGER, NO_BUTTON },
+	[CONTROL_SHIFT_DOWN] = { SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, CONTROL_LEFT_TRIGGER, NO_BUTTON },
+	[CONTROL_MUSIC] = ONE_BUTTON(SDL_GAMEPAD_BUTTON_NORTH), [CONTROL_SONG_BACK] = ONE_BUTTON(SDL_GAMEPAD_BUTTON_DPAD_DOWN),
+	[CONTROL_SONG_NEXT] = ONE_BUTTON(SDL_GAMEPAD_BUTTON_DPAD_UP), [CONTROL_START] = ONE_BUTTON(SDL_GAMEPAD_BUTTON_START),
+};
+
+/* The defaults it had, a computer's, in controls.ini up to version 2: the pedals' button each beside the trigger
+   (the other's until issue 68) */
+static const SDL_GamepadButton old_buttons[CONTROLS][CONTROL_BUTTONS] = {
+	[CONTROL_STEER_LEFT] = ONE_BUTTON(SDL_GAMEPAD_BUTTON_DPAD_LEFT),
+	[CONTROL_STEER_RIGHT] = ONE_BUTTON(SDL_GAMEPAD_BUTTON_DPAD_RIGHT),
+	[CONTROL_GAS] = { CONTROL_RIGHT_TRIGGER, SDL_GAMEPAD_BUTTON_EAST, NO_BUTTON },
+	[CONTROL_BRAKE] = { CONTROL_LEFT_TRIGGER, SDL_GAMEPAD_BUTTON_SOUTH, NO_BUTTON },
+	[CONTROL_SHIFT_UP] = ONE_BUTTON(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER),
+	[CONTROL_SHIFT_DOWN] = ONE_BUTTON(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER),
+	[CONTROL_MUSIC] = ONE_BUTTON(SDL_GAMEPAD_BUTTON_NORTH), [CONTROL_SONG_BACK] = ONE_BUTTON(SDL_GAMEPAD_BUTTON_DPAD_DOWN),
+	[CONTROL_SONG_NEXT] = ONE_BUTTON(SDL_GAMEPAD_BUTTON_DPAD_UP), [CONTROL_START] = ONE_BUTTON(SDL_GAMEPAD_BUTTON_START),
+};
 #else
 /* Every player's game controller: the pad's left and right turn the wheel (as the stick does), the right
    trigger or A the gas and the left trigger or B the brake, the shoulders shift, Y the music, the pad's down
-   and up the songs. A and B are an Xbox controller's, at the bottom and at the right; a Switch's own A is at the
-   right and its B at the bottom, so there they swap (issue 68), and its X (at the top) is the music */
-#ifdef __SWITCH__
-#define GAS_BUTTON   SDL_GAMEPAD_BUTTON_EAST
-#define BRAKE_BUTTON SDL_GAMEPAD_BUTTON_SOUTH
-#else
+   and up the songs. A and B are an Xbox controller's, at the bottom and at the right */
 #define GAS_BUTTON   SDL_GAMEPAD_BUTTON_SOUTH
 #define BRAKE_BUTTON SDL_GAMEPAD_BUTTON_EAST
-#endif
 static const SDL_GamepadButton default_buttons[CONTROLS][CONTROL_BUTTONS] = {
 	[CONTROL_STEER_LEFT] = ONE_BUTTON(SDL_GAMEPAD_BUTTON_DPAD_LEFT),
 	[CONTROL_STEER_RIGHT] = ONE_BUTTON(SDL_GAMEPAD_BUTTON_DPAD_RIGHT),
@@ -106,7 +135,11 @@ static void set_defaults(int player)
 
 		binding->name = control_names[control];
 		for (int key = 0; key < CONTROL_KEYS; key++)
+#ifdef __SWITCH__
+			binding->keys[key] = NO_KEY;
+#else
 			binding->keys[key] = default_keys[player][control][key];    /* (0 is SDL_SCANCODE_UNKNOWN: none) */
+#endif
 		for (int button = 0; button < CONTROL_BUTTONS; button++)
 			binding->buttons[button] = default_buttons[control][button];
 	}
@@ -258,8 +291,10 @@ static void read_line(int player, char *line)
 		next = strchr(part, ',');
 		if (next)
 			*next++ = 0;
+#ifndef __SWITCH__    /* (it has no keyboard: its files had a computer's keys) */
 		if (*trimmed(part))
 			binding->keys[slot++] = SDL_GetScancodeFromName(trimmed(part));
+#endif
 	}
 	for (part = bar ? bar + 1 : NULL, slot = 0; part && slot < CONTROL_BUTTONS; part = next)
 	{
@@ -285,6 +320,27 @@ static void add_pedal_trigger(int player, int control, SDL_GamepadButton trigger
 			return;
 		}
 }
+
+#ifdef __SWITCH__
+/* Whether the player's buttons are the defaults of before (old_buttons), the pedals' as they are or the other way
+   round */
+static bool has_old_buttons(int player)
+{
+	const control_binding *const own = control_bindings[player];
+	const bool swapped = own[CONTROL_GAS].buttons[1] == old_buttons[CONTROL_BRAKE][1];
+
+	for (int control = 0; control < CONTROLS; control++)
+		for (int slot = 0; slot < CONTROL_BUTTONS; slot++)
+		{
+			const bool pedal = slot == 1 && (control == CONTROL_GAS || control == CONTROL_BRAKE);
+			const int from = pedal && swapped ? CONTROL_GAS + CONTROL_BRAKE - control : control;
+
+			if (own[control].buttons[slot] != old_buttons[from][slot])
+				return false;
+		}
+	return true;
+}
+#endif
 
 void controls_open(const char *path)
 {
@@ -317,8 +373,15 @@ void controls_open(const char *path)
 	{
 		for (int each = 0; each < CONTROL_PLAYERS; each++)
 		{
-			add_pedal_trigger(each, CONTROL_GAS, CONTROL_RIGHT_TRIGGER);
-			add_pedal_trigger(each, CONTROL_BRAKE, CONTROL_LEFT_TRIGGER);
+			if (version < TRIGGERS_VERSION)
+			{
+				add_pedal_trigger(each, CONTROL_GAS, CONTROL_RIGHT_TRIGGER);
+				add_pedal_trigger(each, CONTROL_BRAKE, CONTROL_LEFT_TRIGGER);
+			}
+#ifdef __SWITCH__
+			if (has_old_buttons(each))
+				set_defaults(each);    /* (a player's own stay) */
+#endif
 		}
 		controls_save();
 	}
@@ -330,11 +393,21 @@ void controls_save(void)
 
 	if (!file)
 		return;
+#ifdef __SWITCH__
+	fputs("; The console's controls, a section a player: a control a line, its buttons after |, 3 at the most.\n"
+		"; a, b, x and y are the buttons' places, not their letters: a is the one at the bottom (B here), b at the\n"
+		"; right (A), x at the left (Y) and y at the top (X). leftshoulder and rightshoulder are L and R,\n"
+		"; lefttrigger and righttrigger ZL and ZR, back and start - and +; the sticks' ways are leftstickup,\n"
+		"; leftstickdown, rightstickup, rightstickdown, rightstickleft and rightstickright (they press the gas and\n"
+		"; the brake as far as the stick goes). OPTIONS > CONTROLS writes this file; it can be changed by hand too.\n",
+		file);
+#else
 	fputs("; The console's controls, a section a player: a control a line, its keys (SDL's names), then after |\n"
 		"; its game controller buttons, triggers and sticks' ways (leftstickup, leftstickdown, rightstickup,\n"
 		"; rightstickdown, rightstickleft, rightstickright: a trigger or a stick's way presses the gas and the\n"
 		"; brake as far as it goes). OPTIONS > CONTROLS writes this file; it can be changed by hand too, and\n"
 		"; there a control can have 2 keys and 3 buttons.\n", file);
+#endif
 	fprintf(file, "version = %d\n", FILE_VERSION);
 	for (int player = 0; player < CONTROL_PLAYERS; player++)
 	{
