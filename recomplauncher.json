@@ -66,13 +66,14 @@
     },
     {
       "id": "pixels", "label": "Pixels",
-      "help": "Sharp keeps the arcade's pixels square; Smooth softens only their edges; CRT adds scanlines; CRT Soft is a lighter CRT.",
+      "help": "Sharp keeps the arcade's pixels square; Smooth softens only their edges; CRT adds scanlines; CRT Soft is a lighter CRT; CRT Arcade works out a tube's beam, mask and glow, and needs a capable graphics chip.",
       "choices": [
         { "label": "Sharp", "set": { "pixels": "sharp" } },
         { "label": "Smooth", "set": { "pixels": "smooth" } },
         { "label": "Bilinear", "set": { "pixels": "bilinear" } },
         { "label": "CRT", "set": { "pixels": "crt" } },
-        { "label": "CRT Soft", "set": { "pixels": "crt_soft" } }
+        { "label": "CRT Soft", "set": { "pixels": "crt_soft" } },
+        { "label": "CRT Arcade", "set": { "pixels": "crt_arcade" } }
       ],
       "defaults": { "pixels": "sharp" }
     },

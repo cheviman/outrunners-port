@@ -1,9 +1,9 @@
 /**
  *    Name:        gl_present.c
  *    Description: the picture in the window through the GPU's own shader (gl_present.h)
- *    Version:     0.4.0
+ *    Version:     0.5.0
  *    Created:     19-12-2026
- *    Modified:    23-12-2026
+ *    Modified:    24-12-2026
  *    Author:      Sebastian Toyos
  *
  *    license:BSD-3-Clause
@@ -15,7 +15,8 @@
  *    and blue phosphors in turn, and the corners a little darker. (Worked out for each pixel, with its sine, the
  *    look was too much for a Raspberry Pi 4's GPU: issue 81.) It runs for each pixel of the window, the most of
  *    any of the game's: what is the same for them all is worked out before (gl_present_draw), and SMOOTH and CRT
- *    are a program each, with nothing to choose in it (issue 86). The rectangle's rim, where the picture's edge has
+ *    are a program each, with nothing to choose in it (issue 86). CRT ARCADE is a program of its own, with no
+ *    texture of a look: a tube's beam, glow and mask worked out for each pixel, for a GPU with room for it. The rectangle's rim, where the picture's edge has
  *    to be held, is a program of its own: what is inside it, nearly all, does without (33 instructions a pixel on a
  *    Raspberry Pi 4's GPU for CRT, where it was 44; SMOOTH 25, where it was 34).
  *
@@ -114,6 +115,107 @@ static const char fragment_source[] =
 	"	gl_FragColor = vec4(colour, 1.0);\n"
 	"}\n";
 
+/* ---- CRT ARCADE's shader ---- */
+
+/* A tube's picture, worked out in light and not in the picture's numbers. The beam draws each game row as a spot whose
+   light falls off as a bell's: a dim one narrow, a bright one wider, with the same light a row whatever its width, so
+   that the dark between two rows closes where the picture is bright. 'place' is the pixel from the picture's middle, -1
+   to 1, its top first.
+   A bell so wide has nothing that a line's place on it could turn into bands down the picture (issues 89 and 93): its
+   second wave a row is 6% of the light at the most and its third under 0.1%, and three lines a row or more tell those
+   apart from anything slower than the rows. Under three they do not, so that a dim spot is as wide as a bright one there
+   ('spot': its second wave 0.4%), and narrower little by little up to four lines (a TV that makes 720 lines 1080 mixes
+   them on their numbers, not their light: what a narrow spot loses there would show); and 'beams' takes the scanlines away little by little, none at two, as CRT's (main.c,
+   scanline); at two exactly, 'shift' puts one line in the row's middle and the other at its edge.
+   The glass: 'curve' bends the picture, and 'glow' of the light comes from around the pixel (four reads between
+   pixels: the sixteen nearest).
+   The mask: the columns let through green, or red and blue, in turn (no colour of its own on a screen whose pixels are
+   red, green and blue side by side, and the same with red and blue swapped). What it takes from one column it gives the
+   next, less of it the nearer to all the light, where there is no more to give: two columns have the picture's light */
+static const char arcade_vertex_source[] =
+	"attribute vec2 corner;\n"
+	"uniform vec2 way;\n"
+	"varying vec2 place;\n"
+	"void main()\n"
+	"{\n"
+	"	gl_Position = vec4(corner, 0.0, 1.0);\n"
+	"	place = corner * way;\n"
+	"}\n";
+
+static const char arcade_source[] =
+	"#ifdef GL_ES\n"
+	"#ifndef GL_FRAGMENT_PRECISION_HIGH\n"
+	"#error CRT ARCADE needs highp\n"
+	"#endif\n"
+	"precision highp float;\n"
+	"#endif\n"
+	"#define TUBE_GAMMA 2.4\n"
+	"#define SCREEN_GAMMA 2.2\n"
+	"#define WIDEST_SPOT 0.4\n"    /* the brightest row's, in rows (where its light is 1/e) */
+	"#define GLOW_REACH 1.25\n"    /* (game pixels) */
+	"uniform sampler2D picture;\n"
+	"uniform vec4 to_texture;\n"
+	"uniform vec2 size;\n"         /* the picture's, in game pixels */
+	"uniform vec2 shown;\n"        /* and in the window's */
+	"uniform vec2 curve;\n"
+	"uniform float spot;\n"        /* the dimmest row's */
+	"uniform float beams;\n"
+	"uniform float shift;\n"
+	"uniform float glow;\n"
+	"uniform float mask;\n"
+	"uniform float column;\n"      /* a mask's column, in the window's pixels */
+	"varying vec2 place;\n"
+	"vec3 light_at(vec2 at)\n"
+	"{\n"
+	"	at = clamp(at, vec2(0.5), size - 0.5);\n"
+	"	return pow(texture2D(picture, at * to_texture.xy + to_texture.zw).rgb, vec3(TUBE_GAMMA));\n"
+	"}\n"
+	"vec3 beam(vec3 light, float away)\n"
+	"{\n"
+	"	vec3 wide = spot + (WIDEST_SPOT - spot) * light * light * light;\n"
+	"	vec3 off = away / wide;\n"
+	"	return light * WIDEST_SPOT / wide * exp(-off * off);\n"
+	"}\n"
+	"void main()\n"
+	"{\n"
+	"	vec2 bent = place * (1.0 + curve * place.yx * place.yx);\n"
+	"	vec2 glass = clamp((1.0 - abs(bent)) * shown * 0.5 + 0.5, 0.0, 1.0);\n"
+	"	vec2 at = (bent * 0.5 + 0.5) * size;\n"
+	"	float edge = floor(at.x - 0.5);\n"
+	"	float across = at.x - 0.5 - edge;\n"
+	"	float x = edge + 0.5 + across * across * (3.0 - 2.0 * across);\n"
+	"	float y = at.y - 0.5 + shift;\n"
+	"	float row = floor(y);\n"
+	"	float down = y - row;\n"
+	"	vec3 above = light_at(vec2(x, row + 0.5));\n"
+	"	vec3 below = light_at(vec2(x, row + 1.5));\n"
+	"	vec3 light = mix(mix(above, below, down), beam(above, down) + beam(below, 1.0 - down), beams);\n"
+	"	vec3 around = light_at(at + vec2(-GLOW_REACH, -GLOW_REACH)) + light_at(at + vec2(GLOW_REACH, -GLOW_REACH))\n"
+	"		+ light_at(at + vec2(-GLOW_REACH, GLOW_REACH)) + light_at(at + vec2(GLOW_REACH, GLOW_REACH));\n"
+	"	light = clamp(mix(light, 0.25 * around, glow), 0.0, 1.0);\n"
+	"	float green = 2.0 * step(1.0, mod(floor(gl_FragCoord.x / column), 2.0)) - 1.0;\n"
+	"	light += mask * light * (1.0 - light) * vec3(-green, green, -green);\n"
+	"	vec3 colour = pow(light * glass.x * glass.y, vec3(1.0 / SCREEN_GAMMA));\n"
+	"#ifdef SWAP_RED_BLUE\n"
+	"	colour = colour.bgr;\n"
+	"#endif\n"
+	"	gl_FragColor = vec4(colour, 1.0);\n"
+	"}\n";
+
+#define MOST_CURVE 0.12f    /* the curve at 100 of 100: how much farther a corner's columns are, of half the width */
+
+static struct
+{
+	float curve, mask, glow;
+} tube;
+
+void gl_present_set_tube(float curve, float mask, float glow)
+{
+	tube.curve = curve;
+	tube.mask = mask;
+	tube.glow = glow;
+}
+
 /* A look's program, for the rim or inside it */
 typedef struct look_program
 {
@@ -128,6 +230,11 @@ static struct
 	bool swap_red_blue;    /* (SDL's GLES 2 keeps an ARGB texture's bytes as RGBA, its own shader swapping them) */
 	look_program programs[2];    /* (gl_present_look's) */
 	look_program rims[2];
+	struct
+	{
+		GLuint number;    /* (0: not on this GPU) */
+		GLint picture, to_texture, way, size, shown, curve, spot, beams, shift, glow, mask, column;
+	} arcade;
 } gl;
 
 static GLuint compile(GLenum kind, const char *version, const char *defines, const char *source)
@@ -151,35 +258,45 @@ static GLuint compile(GLenum kind, const char *version, const char *defines, con
 	return shader;
 }
 
-/* A look's program built into 'program' */
-static bool build(look_program *program, const char *version, const char *defines)
+/* A program of the two shaders, 0 where it does not build */
+static GLuint link_program(const char *version, const char *defines, const char *vertex_text, const char *fragment_text)
 {
-	const GLuint vertex = compile(GL_VERTEX_SHADER, version, defines, vertex_source);
-	const GLuint fragment = vertex ? compile(GL_FRAGMENT_SHADER, version, defines, fragment_source) : 0;
+	const GLuint vertex = compile(GL_VERTEX_SHADER, version, defines, vertex_text);
+	const GLuint fragment = vertex ? compile(GL_FRAGMENT_SHADER, version, defines, fragment_text) : 0;
+	GLuint number;
 	GLint linked = 0;
 
 	if (!fragment)
 	{
 		if (vertex)
 			glDeleteShader(vertex);
-		return false;
+		return 0;
 	}
-	program->number = glCreateProgram();
-	glAttachShader(program->number, vertex);
-	glAttachShader(program->number, fragment);
-	glBindAttribLocation(program->number, ATTRIBUTE_CORNER, "corner");
-	glLinkProgram(program->number);
+	number = glCreateProgram();
+	glAttachShader(number, vertex);
+	glAttachShader(number, fragment);
+	glBindAttribLocation(number, ATTRIBUTE_CORNER, "corner");
+	glLinkProgram(number);
 	glDeleteShader(vertex);
 	glDeleteShader(fragment);
-	glGetProgramiv(program->number, GL_LINK_STATUS, &linked);
+	glGetProgramiv(number, GL_LINK_STATUS, &linked);
 	if (!linked)
 	{
 		char log[1024] = "";
 
-		glGetProgramInfoLog(program->number, sizeof(log), NULL, log);
+		glGetProgramInfoLog(number, sizeof(log), NULL, log);
 		fprintf(stderr, "gl: the shader does not link: %s\n", log);
-		return false;
+		return 0;
 	}
+	return number;
+}
+
+/* SMOOTH's or CRT's program built into 'program' */
+static bool build(look_program *program, const char *version, const char *defines)
+{
+	program->number = link_program(version, defines, vertex_source, fragment_source);
+	if (!program->number)
+		return false;
 	program->to_pixel = glGetUniformLocation(program->number, "to_pixel");
 	program->to_texture = glGetUniformLocation(program->number, "to_texture");
 	program->last = glGetUniformLocation(program->number, "last");
@@ -197,6 +314,7 @@ bool gl_present_open(SDL_Renderer *renderer)
 	const char *const name = SDL_GetRendererName(renderer);
 	const bool es = name && strcmp(name, "opengles2") == 0;
 	const char *const version = es ? "#version 100\n" : "#version 110\n";
+	const char *driver;
 
 	if (gl.tried)
 		return gl.ready;
@@ -215,10 +333,36 @@ bool gl_present_open(SDL_Renderer *renderer)
 		|| !build(&gl.rims[GL_PRESENT_CRT], version,
 			es ? "#define RIM\n#define SWAP_RED_BLUE\n#define LOOK\n" : "#define RIM\n#define LOOK\n"))
 		return false;
+	/* (not on a Raspberry Pi: its GPU, V3D or VC4 by its driver's name, takes three frames' time for one of CRT ARCADE's
+	   at 1080 lines: tools/pi4) */
+	driver = (const char *)glGetString(GL_RENDERER);
+	if (!driver || (!strstr(driver, "V3D") && !strstr(driver, "VC4")))
+		gl.arcade.number = link_program(version, es ? "#define SWAP_RED_BLUE\n" : "", arcade_vertex_source,
+			arcade_source);
+	if (gl.arcade.number)
+	{
+		gl.arcade.picture = glGetUniformLocation(gl.arcade.number, "picture");
+		gl.arcade.to_texture = glGetUniformLocation(gl.arcade.number, "to_texture");
+		gl.arcade.way = glGetUniformLocation(gl.arcade.number, "way");
+		gl.arcade.size = glGetUniformLocation(gl.arcade.number, "size");
+		gl.arcade.shown = glGetUniformLocation(gl.arcade.number, "shown");
+		gl.arcade.curve = glGetUniformLocation(gl.arcade.number, "curve");
+		gl.arcade.spot = glGetUniformLocation(gl.arcade.number, "spot");
+		gl.arcade.beams = glGetUniformLocation(gl.arcade.number, "beams");
+		gl.arcade.shift = glGetUniformLocation(gl.arcade.number, "shift");
+		gl.arcade.glow = glGetUniformLocation(gl.arcade.number, "glow");
+		gl.arcade.mask = glGetUniformLocation(gl.arcade.number, "mask");
+		gl.arcade.column = glGetUniformLocation(gl.arcade.number, "column");
+	}
 	gl.swap_red_blue = es;
 	gl.ready = true;
 	fprintf(stderr, "gl: the picture through the GPU's shader (%s)\n", name);
 	return true;
+}
+
+bool gl_present_has_arcade(void)
+{
+	return gl.ready && gl.arcade.number;
 }
 
 /* The state of GL's the drawing changes, as it was */
@@ -350,6 +494,32 @@ static GLfloat *put_corners(GLfloat *into, const SDL_Rect *to, int left, int rig
 	return into + 12;
 }
 
+/* CRT ARCADE over the rectangle whose corners are set */
+static void draw_arcade(const SDL_Rect *from, const SDL_Rect *to, bool turned, float texels_x, float texels_y)
+{
+	const float lines = (float)to->h / (float)from->h;    /* (of the window's, a game row) */
+	const bool two = to->h == 2 * from->h;
+	/* (the bend makes the rows narrower toward the corners: only where they still have three lines there) */
+	const float bend = tube.curve * MOST_CURVE;
+	const float curve = lines >= 3.0f * (1.0f + bend * 4.0f / 3.0f) ? bend : 0.0f;
+
+	glUseProgram(gl.arcade.number);
+	glUniform1i(gl.arcade.picture, 0);
+	glUniform4f(gl.arcade.to_texture, 1.0f / texels_x, 1.0f / texels_y, (GLfloat)from->x / texels_x,
+		(GLfloat)from->y / texels_y);
+	glUniform2f(gl.arcade.way, turned ? -1.0f : 1.0f, turned ? 1.0f : -1.0f);
+	glUniform2f(gl.arcade.size, (GLfloat)from->w, (GLfloat)from->h);
+	glUniform2f(gl.arcade.shown, (GLfloat)to->w, (GLfloat)to->h);
+	glUniform2f(gl.arcade.curve, curve, curve * 4.0f / 3.0f);
+	glUniform1f(gl.arcade.spot, two ? 0.3f : SDL_clamp(0.7f - 0.1f * lines, 0.3f, 0.4f));    /* (0.3 from four lines) */
+	glUniform1f(gl.arcade.beams, two ? 1.0f : SDL_clamp(lines - 2.0f, 0.0f, 1.0f));
+	glUniform1f(gl.arcade.shift, two ? 0.25f : 0.0f);
+	glUniform1f(gl.arcade.glow, tube.glow);
+	glUniform1f(gl.arcade.mask, tube.mask);
+	glUniform1f(gl.arcade.column, (GLfloat)SDL_max(1, to->h / 1080));    /* (two pixels at 2160 lines: seen as at 1080) */
+	glDrawArrays(GL_TRIANGLES, 0, 6);
+}
+
 bool gl_present_draw(SDL_Renderer *renderer, SDL_Texture *texture, const SDL_Rect *from, const SDL_Rect *to,
 	bool turned, gl_present_look look, SDL_Texture *crt_look)
 {
@@ -365,7 +535,7 @@ bool gl_present_draw(SDL_Renderer *renderer, SDL_Texture *texture, const SDL_Rec
 	int rim_x, rim_y;     /* half a game pixel of the window's, where the picture's edge is held */
 	bool inside;
 
-	if (!gl.ready || to->w <= 0 || to->h <= 0 || from->w <= 0 || from->h <= 0)
+	if (!gl.ready || (look == GL_PRESENT_ARCADE && !gl.arcade.number) || to->w <= 0 || to->h <= 0 || from->w <= 0 || from->h <= 0)
 		return false;
 	SDL_FlushRenderer(renderer);
 	if (!SDL_GetCurrentRenderOutputSize(renderer, &out_width, &out_height))
@@ -390,7 +560,7 @@ bool gl_present_draw(SDL_Renderer *renderer, SDL_Texture *texture, const SDL_Rec
 	first = (float)(turned ? bottom : bottom + to->h);
 	rim_x = (to->w + 2 * from->w - 1) / (2 * from->w);
 	rim_y = (to->h + 2 * from->h - 1) / (2 * from->h);
-	inside = to->w > 2 * rim_x && to->h > 2 * rim_y;
+	inside = look != GL_PRESENT_ARCADE && to->w > 2 * rim_x && to->h > 2 * rim_y;
 	if (inside)
 	{
 		end = put_corners(corners, to, 0, to->w, 0, rim_y);
@@ -416,7 +586,9 @@ bool gl_present_draw(SDL_Renderer *renderer, SDL_Texture *texture, const SDL_Rec
 	glBindBuffer(GL_ARRAY_BUFFER, 0);
 	glVertexAttribPointer(ATTRIBUTE_CORNER, 2, GL_FLOAT, GL_FALSE, 0, corners);
 	glEnableVertexAttribArray(ATTRIBUTE_CORNER);
-	for (int part = 0; part <= (int)inside; part++)
+	if (look == GL_PRESENT_ARCADE)
+		draw_arcade(from, to, turned, texels_x, texels_y);
+	else for (int part = 0; part <= (int)inside; part++)
 	{
 		const look_program *const program = part ? &gl.programs[look] : &gl.rims[look];
 		const float across = way_x * (float)from->w / (float)to->w, down = way_y * (float)from->h / (float)to->h;

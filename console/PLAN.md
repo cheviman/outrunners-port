@@ -1503,6 +1503,22 @@ merged here; this repository adds console/, the ports and their documents.
   Windows, the Anbernic and the R36S build with no warnings.
   The FPS shown still counts the frames played, so with the clock's pace it says 60 whatever the screen shows: not
   changed. Not tried: a Raspberry Pi 4, nor a Switch.
+- **CRT ARCADE** (a player on Reddit: CRT "a little basic, and a little too dark compared to what MAME provides";
+  after 2.0.7, for the next release): OPTIONS > VIDEO's sixth PIXELS. CRT multiplies the picture by a texture, so it can
+  only darken it: half of the light is left, on every grey. MAME's crt-geom works a tube out: the numbers turned into
+  light, a beam wider the brighter it is, a mask that gives back most of what it takes, light from around. CRT ARCADE is
+  that model with code of our own (crt-geom's is GPL): gl_present.c's arcade_source says how. CRT and CRT SOFT stay.
+  The light left, on greys 64, 128, 192 and 255: CRT 0.50 on all; MAME 0.261's crt-geom-deluxe, worked out from its
+  formulas, 0.41, 0.56, 0.62 and 0.65; CRT ARCADE, read back from the GPU, 0.56, 0.64, 0.70 and 0.74.
+  The glass is flat (Sebas, 19-12-2026: no curved screen); crt_arcade_curve in outrunners.ini bends it, where that
+  leaves three lines a game row. No bands (issues 89 and 93): a bell-shaped beam in light has next to none of the waves
+  that make them, and tools/check_crt_arcade.py, new, measures what the GPU draws, 448 to 2160 lines, and 720 and 1080
+  lines as a TV enlarges them.
+  Not on a Raspberry Pi: in tools/pi4 a frame of it takes the GPU 47 to 51 ms at 1080 lines and some 22 at 720, of
+  16.67. There, on Metal, on Direct3D and on the handhelds' SDL 2, PIXELS does not have it, and pixels=crt_arcade in
+  outrunners.ini is drawn as CRT.
+  Checked on Windows, in the game's window: the menu's way to it and back, the .ini, a race in SMOOTH, CRT, CRT SOFT and
+  CRT ARCADE on the same frame. Not tried: a Switch, an Android device, a TV.
 
 ## To do
 

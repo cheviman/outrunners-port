@@ -47,6 +47,7 @@ typedef char GLchar;
 #define GL_UNSIGNED_INT                  0x1405
 #define GL_FLOAT                         0x1406
 #define GL_RGBA                          0x1908
+#define GL_RENDERER                      0x1F01
 #define GL_VERSION                       0x1F02
 #define GL_EXTENSIONS                    0x1F03
 #define GL_TEXTURE_2D                    0x0DE1

@@ -4,7 +4,7 @@ The console version of the game (`OutRunners`) built for the Switch, as homebrew
 is the same game as on a computer, with what a game console asks for:
 
 - **The picture is WIDE, fixed**: the Switch's screen and a TV are 16:9, and the game's 16:9 picture fills
-  them. OPTIONS > VIDEO has its PIXELS alone: SMOOTH, as it starts, SHARP, BILINEAR, CRT or CRT SOFT.
+  them. OPTIONS > VIDEO has its PIXELS alone: SMOOTH, as it starts, SHARP, BILINEAR, CRT, CRT SOFT or CRT ARCADE.
 - **The controls**: the left stick or the d-pad steers, ZR or A is the gas, ZL or B the brake, R and L shift
   up and down, Y is the radio (the d-pad's up and down its songs), + starts and pauses. OPTIONS >
   CONTROLS changes them; so does `/switch/outrunners/controls.ini` on the SD card, by hand, a line a control with

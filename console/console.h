@@ -187,6 +187,7 @@ enum
 	PIXELS_BILINEAR,    /* plain bilinear, softer */
 	PIXELS_CRT,         /* scanlines, a phosphor mask and a little vignette over smooth pixels */
 	PIXELS_CRT_SOFT,    /* the same, lighter (issue 82) */
+	PIXELS_CRT_ARCADE,  /* a tube's beam, mask and glow; the last: only where 'crt_arcade' says */
 	PIXELS_KINDS
 };
 
@@ -238,6 +239,7 @@ typedef struct
 	int window_scale;      /* 1-6: the window, in times the game's picture */
 	bool full_screen;
 	int pixels;            /* PIXELS_* */
+	bool crt_arcade;       /* PIXELS has CRT ARCADE: the port says whether its GPU draws it (not a setting) */
 	int wide;              /* WIDE_*: a wider picture */
 	bool vsync;            /* VIDEO's VSYNC: each frame shown at the screen's refresh (a computer's) */
 	bool vertical;         /* 2 PLAYERS: one screen over the other (false: side by side) */

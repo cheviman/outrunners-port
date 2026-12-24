@@ -89,7 +89,7 @@ static const char *const network_items[] = { "HOST", "JOIN", "ROOM CODE", "NAME"
 static const char name_letters[] = " ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-";
 static const char *const time_stages[TIME_STAGES] = { "PRE-STAGE", "STAGE 1", "STAGE 2", "STAGE 3", "STAGE 4",
 	"FINAL STAGE" };
-static const char *const pixel_kinds[PIXELS_KINDS] = { "SHARP", "SMOOTH", "BILINEAR", "CRT", "CRT SOFT" };
+static const char *const pixel_kinds[PIXELS_KINDS] = { "SHARP", "SMOOTH", "BILINEAR", "CRT", "CRT SOFT", "CRT ARCADE" };
 #ifndef ORUNNERS_HANDHELD    /* (a device has no WIDE to pick) */
 static const char *const wide_kinds[WIDE_KINDS] = { "OFF", "16:9", "20:9", "16:10", "AUTO", "21:9" };
 /* WIDE's values as VIDEO goes through them: AUTO, then the narrowest first */
@@ -605,7 +605,8 @@ static void video_frame(uint32_t pressed)
 				break;
 #endif
 			case VIDEO_PIXELS:
-				window->pixels = step(window->pixels, by ? by : 1, 0, PIXELS_KINDS - 1);
+				window->pixels = step(window->pixels, by ? by : 1, 0,
+					window->crt_arcade ? PIXELS_CRT_ARCADE : PIXELS_CRT_SOFT);
 				window->changed = true;
 				break;
 #ifndef ORUNNERS_HANDHELD

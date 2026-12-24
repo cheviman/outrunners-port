@@ -6,7 +6,8 @@ APK, as SegaSonic's port is. It is the same game as on a computer, with what a p
 - **The picture is WIDE, fixed**: a phone's screen is 16:9 or wider, and the game's wide picture fills its
   height: 20:9 (496 pixels) where the screen is twice as wide as high or more, else 16:9 (416, 398 shown),
   chosen again when the screen changes its shape mid-game (a Fold opened or closed), as the touch controls'
-  places are. OPTIONS > VIDEO has its PIXELS alone (SMOOTH, as it starts, SHARP, BILINEAR, CRT or CRT SOFT), and
+  places are. OPTIONS > VIDEO has its PIXELS alone (SMOOTH, as it starts, SHARP, BILINEAR, CRT, CRT SOFT or
+  CRT ARCADE), and
   the title's menu 2 PLAYERS on a tablet's screen alone.
 - **Touch controls**, as few as the race needs, drawn over the picture (`ports/sdl/touch.c`): the wheel where
   your left thumb lands on the screen's left half (it turns as far as your thumb goes across, and moves the

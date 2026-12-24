@@ -117,6 +117,7 @@ submodule.
 | `big_endian_scenarios.py`, `width_census.py`, `state_diff.py` | The big-endian build: its scenarios, the census of the original's access widths, a frame's state compared across byte orders |
 | `memory_census.py`, `render_state.py` | Development aids: what each memory access of the C reaches; a state dump's text layer and tile pages as PNG |
 | `check_crt.py`, `crt_check/` | CRT's and CRT SOFT's scanlines, even at every height as an eye adds them up (`check_crt.py v2.0.6`: another version's) |
+| `check_crt_arcade.py`, `crt_check/` | CRT ARCADE as the GPU draws it: its light, its beam and no bands (needs a GPU) |
 | `rom_in_executables.py` | Checks that no executable holds the ROM set's content |
 | `make_routes.py` | Writes the route scenarios (`--car N`: raced with another car, as `route_21`, BAD BOY) |
 | `orunners_rom.py`, `tilesets.py`, `sprite_sheets.py`, `pcm_samples.py`, `palette_census.py`, `read_crossings.py`, `formats/` | The ROM set and the assets' cuts and formats |

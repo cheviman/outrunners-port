@@ -83,6 +83,10 @@ What a tool makes has the game's data in it: it is yours alone, never share it.
   as the stick goes); in `controls.ini`, by hand, a control can have 2 keys and 3 buttons.
 - **CRT SOFT** (OPTIONS > VIDEO, beside CRT): a lighter CRT; in `outrunners.ini`, by hand, its
   `crt_soft_scanlines`, `crt_soft_mask` and `crt_soft_vignette`, each 0 to 100 (25, 92 and 10 at first).
+- **CRT ARCADE** (beside them): a tube worked out in light: a beam that widens where the picture is bright, a mask that
+  does not darken it and a little glow. It asks more of the GPU, and is there where the game draws with OpenGL (Windows,
+  Linux, Android, the Switch), but not on a Raspberry Pi. In `outrunners.ini`: `crt_arcade_mask`, `crt_arcade_glow`
+  and `crt_arcade_curve`, each 0 to 100 (40, 10 and 0, a flat glass, at first).
 - **Racing wheel**: a wheel SDL knows (a Logitech G29) works as it is plugged in. Any other (a Thrustmaster
   T300RS) is set up once in OPTIONS > STEERING > SET UP WHEEL: turn the wheel left, press the gas, the brake, and
   the buttons it asks for; pedals and a shifter plugged in on their own are taken as they are pressed. Also in

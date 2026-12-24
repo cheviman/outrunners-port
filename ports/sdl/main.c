@@ -590,6 +590,13 @@ static struct crt_look
 	double vignette;         /* how much the corners darken */
 } crt_looks[2] = { { 0.45, 0.80, 0.18 }, { 0.25, 0.92, 0.10 } };
 
+/* CRT ARCADE's tube (gl_present_set_tube), its three in outrunners.ini: crt_arcade_curve, crt_arcade_mask and
+   crt_arcade_glow, each 0 to 100. The glass flat at first (Sebas: no curved screen) */
+static struct
+{
+	float curve, mask, glow;
+} crt_tube = { 0.0f, 0.40f, 0.10f };
+
 static SDL_Texture *scaled;
 static int scaled_times;
 static SDL_Texture *crt_overlay;
@@ -957,6 +964,9 @@ static void present(SDL_Rect source)
 #ifdef ORUNNERS_CONSOLE
 	count_fps();
 #endif
+#if defined(ORUNNERS_CONSOLE) && !defined(ORUNNERS_SDL2_LAYER)
+	console_window_settings.crt_arcade = gl_present_open(renderer) && gl_present_has_arcade();
+#endif
 	if (frame_behind())
 		return;    /* (not shown: nor drawn, CRT's the GPU's longest work) */
 	SDL_SetTextureScaleMode(texture, kind == 2 ? SDL_SCALEMODE_LINEAR : SDL_SCALEMODE_NEAREST);
@@ -965,14 +975,20 @@ static void present(SDL_Rect source)
 #ifndef ORUNNERS_SDL2_LAYER
 	if ((kind == 1 || kind >= 3) && gl_present_open(renderer))
 	{
-		/* SMOOTH and CRT through the GPU's shader, each pixel at once (gl_present.c) */
+		/* SMOOTH and the CRTs through the GPU's shader, each pixel at once (gl_present.c); CRT ARCADE as CRT where
+		   the GPU does not take it */
+		const bool arcade = kind == 5 && gl_present_has_arcade();
+
+		if (arcade)
+			gl_present_set_tube(crt_tube.curve, crt_tube.mask, crt_tube.glow);
 		shader_drawn = true;
 		for (int picture = 0; picture < pictures; picture++)
 		{
-			if (kind >= 3)
+			if (kind >= 3 && !arcade)
 				make_crt_overlay(shown[picture].w, shown[picture].h, from[picture].h, kind == 4);    /* (once for a size) */
 			shader_drawn = gl_present_draw(renderer, texture, &from[picture], &shown[picture], picture == 1,
-				kind >= 3 ? GL_PRESENT_CRT : GL_PRESENT_SMOOTH, crt_overlay) && shader_drawn;
+				arcade ? GL_PRESENT_ARCADE : kind >= 3 ? GL_PRESENT_CRT : GL_PRESENT_SMOOTH, crt_overlay)
+				&& shader_drawn;
 		}
 	}
 #endif
@@ -1757,7 +1773,8 @@ static void toggle_full_screen(void)
 static void toggle_smooth(void)
 {
 #ifdef ORUNNERS_CONSOLE
-	console_window_settings.pixels = (console_window_settings.pixels + 1) % PIXELS_KINDS;
+	console_window_settings.pixels = (console_window_settings.pixels + 1)
+		% (console_window_settings.crt_arcade ? PIXELS_KINDS : PIXELS_CRT_ARCADE);
 	console_window_settings.changed = true;
 #else
 	smooth = !smooth;
@@ -1770,7 +1787,7 @@ static void toggle_smooth(void)
 static char settings_path[1024];
 static int window_width, window_height;    /* the picture the window was last sized for */
 
-static const char *const pixel_names[PIXELS_KINDS] = { "sharp", "smooth", "bilinear", "crt", "crt_soft" };
+static const char *const pixel_names[PIXELS_KINDS] = { "sharp", "smooth", "bilinear", "crt", "crt_soft", "crt_arcade" };
 
 static bool settings_changed;    /* OPTIONS changed them: the file is the player's as it is until then */
 
@@ -1784,13 +1801,15 @@ static size_t settings_contents(uint8_t *bytes, bool whole)
 		return 0;
 	length = snprintf((char *)bytes, KEPT_FILE_MOST, "window_scale=%d\nfull_screen=%d\npixels=%s\n"
 		"crt_soft_scanlines=%d\ncrt_soft_mask=%d\n"
-		"crt_soft_vignette=%d\nwide=%d\nvsync=%d\ntwo_players=%s\nvolume=%d\n"
+		"crt_soft_vignette=%d\ncrt_arcade_curve=%d\ncrt_arcade_mask=%d\ncrt_arcade_glow=%d\n"
+		"wide=%d\nvsync=%d\ntwo_players=%s\nvolume=%d\n"
 		"music_volume=%d\neffects_volume=%d\nvoice_volume=%d\n"
 		"name=%s\nfps=%d\ndead_zone=%d\nsensitivity=%d\nwheel_rotation=%d\nsteering_speed=%d\ncentring=%d\n"
 		"vibration=%d\ntyre_slip=%d\nphone_vibration=%d\nboth_radios=%d\nall_songs=%d\nroom_code=%d\n",
 		settings->window_scale, settings->full_screen, pixel_names[settings->pixels],
 		(int)lround(crt_looks[1].scanline_dark * 100), (int)lround(crt_looks[1].mask * 100),
-		(int)lround(crt_looks[1].vignette * 100), settings->wide, settings->vsync,
+		(int)lround(crt_looks[1].vignette * 100), (int)lround(crt_tube.curve * 100),
+		(int)lround(crt_tube.mask * 100), (int)lround(crt_tube.glow * 100), settings->wide, settings->vsync,
 		settings->vertical ? "vertical" : "horizontal", settings->volume, settings->music_volume,
 		settings->effects_volume, settings->voice_volume, settings->name, settings->fps,
 		settings->dead_zone, settings->sensitivity, settings->wheel_rotation, settings->steering_speed,
@@ -1879,6 +1898,12 @@ static void load_window_settings(void)
 			crt_looks[1].mask = SDL_clamp(number, 0, 100) / 100.0;
 		else if (sscanf(line, "crt_soft_vignette=%d", &number) == 1)
 			crt_looks[1].vignette = SDL_clamp(number, 0, 100) / 100.0;
+		else if (sscanf(line, "crt_arcade_curve=%d", &number) == 1)
+			crt_tube.curve = SDL_clamp(number, 0, 100) / 100.0f;
+		else if (sscanf(line, "crt_arcade_mask=%d", &number) == 1)
+			crt_tube.mask = SDL_clamp(number, 0, 100) / 100.0f;
+		else if (sscanf(line, "crt_arcade_glow=%d", &number) == 1)
+			crt_tube.glow = SDL_clamp(number, 0, 100) / 100.0f;
 		else if (sscanf(line, "pixels=%31s", text) == 1)
 		{
 			for (int kind = 0; kind < PIXELS_KINDS; kind++)

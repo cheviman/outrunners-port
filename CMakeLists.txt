@@ -345,6 +345,10 @@ if(ORUNNERS_DECOMPILED AND ORUNNERS_SOUND_DECOMPILED)
 			ports/sdl/wheel_setup.c ports/sdl/wheel_extras.c ports/sdl/first_run.c ports/sdl/letters.c
 			ports/sdl/prompts/input_prompts.bmp ports/sdl/font/font.bmp console/art/chevimanports.bmp)
 		target_link_libraries(outrunners PRIVATE orunners_extract orunners_game_console orunners_sound ${ORUNNERS_SDL})
+		# a development aid: CRT ARCADE drawn by the port's own gl_present.c and measured (tools/check_crt_arcade.py)
+		add_executable(arcade_check EXCLUDE_FROM_ALL tools/crt_check/arcade_check.c ports/sdl/gl_present.c)
+		target_include_directories(arcade_check PRIVATE ports/sdl)
+		target_link_libraries(arcade_check PRIVATE ${ORUNNERS_SDL})
 		# a development aid: OutRunners with Android's touch controls, the mouse a finger, to look at them in a
 		# window of any shape
 		option(ORUNNERS_TOUCH_TEST "Build OutRunners with Android's touch controls, the mouse as a finger" OFF)
