@@ -2,9 +2,9 @@
  *    Name:        ghost.c
  *    Description: & KNUCKLES > TIME ATTACK's ghost: the fastest run kept, a goal each, and raced again
  *                 beside the player as a see-through car
- *    Version:     0.1.0
+ *    Version:     0.1.1
  *    Created:     29-10-2026
- *    Modified:    24-11-2026
+ *    Modified:    27-12-2026
  *    Author:      Sebastian Toyos
  *
  *    license:BSD-3-Clause
@@ -19,6 +19,9 @@
  *    nor has a place. Its objects run through a handler of the console's that runs theirs and marks the
  *    sprites they put in the list as a ghost (S32_SPRITE_GHOST: the video draws them half see-through). On a
  *    stage the ghost is not on (another route) it is not drawn.
+ *    The game tells a race's own car from the rivals by its number, and the ghost's is the player's: as the race ends
+ *    its car would start an ending of its own (race_car_start_ending), its riders placed by the player's car, past the
+ *    end of the tables where the two are of different models (issue 97). So its objects end with the race.
  */
 #include "console_internal.h"
 
@@ -41,6 +44,7 @@
 #define RACE_STAGE          0x62u        /* the record's stage (the one being built), within the recorded part */
 #define RACE_SEGMENT        0x42u
 #define RACE_FINISHED       0x5Eu
+#define RACE_OVER           0x10u        /* screen flags: the race's cars go on to its ending (race_car_draw) */
 
 typedef struct
 {
@@ -57,6 +61,8 @@ static struct
 	ghost_run runs[GOALS];
 	ghost_run recording;
 	int raced;                           /* the run raced again (its goal), or -1 */
+	ghost_run racing;                    /* that run as the race started: a faster one may take its place in 'runs' at
+	                                        the goal, another car's, with this one still drawn (issue 97) */
 	uint32_t frame;                      /* the race's frame since its start */
 	bool started;
 	uint32_t objects[GHOST_OBJECTS];     /* the ghost's objects, and their own handlers */
@@ -174,15 +180,19 @@ void console_ghost_start(void)
 	const uint32_t record = address_of(&game->race_copies[GHOST_PLAYER]);
 
 	load_all();
+	if (ghost.raced >= 0 && ghost.racing.data != ghost.runs[ghost.raced].data)
+		free(ghost.racing.data);    /* (the last race's, beaten there) */
 	ghost.raced = fastest();
+	if (ghost.raced >= 0)
+		ghost.racing = ghost.runs[ghost.raced];
 	ghost.frame = 0;
 	ghost.started = false;
 	ghost.object_count = 0;
 	ghost.recording.frames = 0;
 	if (ghost.raced >= 0)
 	{
-		RACE_SET_MODEL(RACE(record), ghost.runs[ghost.raced].model);
-		RACE(record)->car_number = ghost.runs[ghost.raced].car_number;
+		RACE_SET_MODEL(RACE(record), ghost.racing.model);
+		RACE(record)->car_number = ghost.racing.car_number;
 	}
 }
 
@@ -214,7 +224,8 @@ void console_ghost_frame(void)
 
 		if (kept && (!kept->frames || time < kept->time))
 		{
-			free(kept->data);
+			if (ghost.raced != goal)
+				free(kept->data);    /* (the one raced against is drawn yet: console_ghost_start's to free) */
 			kept->data = malloc((size_t)ghost.recording.frames * RECORDED_BYTES);
 			if (kept->data)
 			{
@@ -225,13 +236,15 @@ void console_ghost_frame(void)
 				kept->car_number = RACE(own)->car_number;
 				save(goal);
 			}
+			else
+				kept->frames = 0;    /* (none kept, then) */
 		}
 		ghost.recording.frames = 0;    /* (kept once) */
 	}
 
 	if (ghost.raced >= 0)
 	{
-		const ghost_run *run = &ghost.runs[ghost.raced];
+		const ghost_run *run = &ghost.racing;
 		const uint32_t at = ghost.frame < run->frames ? ghost.frame : run->frames - 1u;    /* (0 until the start) */
 
 		const uint8_t stage = run->data[at][RACE_STAGE - RECORDED_FROM];
@@ -331,11 +344,18 @@ void race_cars_start(void)
 	}
 }
 
-/* One of the ghost's objects: its own handler, then the sprites it put in the list marked as a ghost */
+/* One of the ghost's objects: its own handler, then the sprites it put in the list marked as a ghost; ended with the
+   race, whose ending is the player's car's alone */
 void ghost_object_update(void)
 {
 	const uint32_t first = SPRITE_LIST_LAST(screen) + 0x10u;
 
+	if ((screen->flags & RACE_OVER) != 0u)
+	{
+		current_object->flags = 0u;
+		current_object->flags_high = 0u;
+		return;
+	}
 	for (int index = 0; index < ghost.object_count; index++)
 		if (ghost.objects[index] == address_of(current_object))
 		{

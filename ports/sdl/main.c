@@ -2930,7 +2930,8 @@ static void make_four_pause(const uint32_t frozen[SEATS][S32_VIDEO_MAX_WIDTH * S
 	const int cell = screen_width(), first = (pause_widths[0] - cell) / 2;
 
 	for (size_t index = 0; index < S32_VIDEO_MAX_WIDTH * S32_VIDEO_HEIGHT; index++)
-		words[index] = pause_pixels[0][index] != pause_grey(frozen[0][index]) ? pause_pixels[0][index] : 0;
+		/* (the video's black is 0 too: the letters' border, issue 95) */
+		words[index] = pause_pixels[0][index] != pause_grey(frozen[0][index]) ? 0xFF000000u | pause_pixels[0][index] : 0;
 	for (int screen = 0; screen < SEATS; screen++)
 	{
 		for (size_t index = 0; index < S32_VIDEO_MAX_WIDTH * S32_VIDEO_HEIGHT; index++)

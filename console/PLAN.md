@@ -1539,6 +1539,22 @@ merged here; this repository adds console/, the ports and their documents.
   outrunners.ini is drawn as CRT.
   Checked on Windows, in the game's window: the menu's way to it and back, the .ini, a race in SMOOTH, CRT, CRT SOFT and
   CRT ARCADE on the same frame. Not tried: a Switch, an Android device, a TV.
+- **TIME ATTACK stopped at the goal** (issue 97, 2.0.7, a Switch; the ghost's since 1.0): a race against a ghost of
+  another car. The game tells a race's own car from the rivals by its car number (race_car rival 0), and the ghost's is
+  the player's, so as the race ended the ghost's car began an ending too (race_car_start_ending), after CONGRATULATIONS:
+  its riders, of its model, placed by the player's car, past the end of sprite_animations. And a run faster than the ghost
+  took its place in the ghost's data at the goal, with the old one still drawn: a car of one model with another's
+  animation. With the same car in both nothing was out of place, so it came and went. Now the ghost's objects end with
+  the race, and the run raced against is kept as it was to the race's end (ghost.c).
+  Reproduced on the headless with AddressSanitizer: four cars against five cars' ghosts, beaten and not, 26 of the 34
+  races of two different cars stopped, none of the 6 of one; after, none of the 40, nor of 68 with the controls at random
+  from the goal on and RESTART in the ending. The picture of the race itself the same in 42,000 frames, with no ghost, a
+  slower and a faster one. Not tried: a Switch.
+- **The pause of three and four players without the letters' border** (issue 95): make_four_pause took a word's pixel of 0
+  for none, and the video's black is 0 (0x00RRGGBB). Checked in a race of three (ORUNNERS_FOUR_TEST).
+- **VIBRATION off, and the controller still shook** (issue 98): TYRE SLIP's rumble had its own switch alone. VIBRATION off
+  turns every vibration off now, a phone's too; a wheel's spring still eases in a slide, by TYRE SLIP. Checked with SDL
+  itself and a virtual game controller that notes its rumbles: with VIBRATION on, all as before. Not tried: a controller.
 
 ## To do
 

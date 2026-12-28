@@ -36,7 +36,7 @@ rest (`recomplauncher.json`, in each package).
 
 Each device has a package of its own: the game without its assets, and the tool (for Windows, macOS and Linux)
 that makes it on your computer with your ROM set. Each package's name carries the release's version
-(`outrunners-v2.0.7-windows-x64.zip`):
+(`outrunners-v2.0.8-windows-x64.zip`):
 
 - **Nintendo Switch** (`outrunners-VERSION-switch.zip`): OutRunners NSP makes `OutRunners.nsp`, for a console
   with Atmosphere ([ports/switch](ports/switch/README.md)).
@@ -93,7 +93,8 @@ What a tool makes has the game's data in it: it is yours alone, never share it.
   T300RS) is set up once in OPTIONS > STEERING > SET UP WHEEL: turn the wheel left, press the gas, the brake, and
   the buttons it asks for; pedals and a shifter plugged in on their own are taken as they are pressed. Also in
   STEERING: WHEEL ROTATION (your wheel's range: 900 on a G29), CENTRING (the cabinet's spring, on a wheel with
-  force feedback), VIBRATION (the cabinet's wheel shaking in a crash and off the road, or a controller's rumble),
+  force feedback), VIBRATION (the cabinet's wheel shaking in a crash and off the road, or a controller's rumble; OFF
+  turns every vibration off, TYRE SLIP's too),
   TYRE SLIP (a lighter shake and a lighter wheel while the tyres slide in a bend, the port's own; 0% turns it off)
   and INPUT TEST.
 - **Android**: touch controls on the screen, or a controller. With the touch controls the phone itself vibrates

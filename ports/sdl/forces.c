@@ -3,9 +3,9 @@
  *    Description: the forces the controllers give back: a racing wheel's centring spring, and the cabinet's
  *                 wheel motor as a wheel's shake, a game controller's rumble or a phone's vibration; and the
  *                 tyres sliding as a lighter shake and an eased spring
- *    Version:     0.2.3
+ *    Version:     0.2.4
  *    Created:     06-11-2026
- *    Modified:    23-12-2026
+ *    Modified:    27-12-2026
  *    Author:      Sebastian Toyos
  *
  *    license:BSD-3-Clause
@@ -46,6 +46,7 @@
  *    motor's (which goes first), and the spring eased to SLIP_SPRING percent of it, as a wheel goes light when
  *    the tyres let go. A slide is held SLIP_HOLD frames past its end, so a car at the edge of its grip, sliding
  *    every other frame, does not start and stop the effects each frame.
+ *    With 'shake' at 0 (VIBRATION off) nothing vibrates, the slide neither (issue 98): only the spring eases then.
  *
  *    A player with no game controller plays on the device itself (a phone's touch controls): the device's own
  *    vibrator, which SDL lists on Android as a haptic of its own named VIBRATOR_SERVICE (rumble only), vibrates
@@ -332,9 +333,9 @@ void forces_frame(int player, SDL_Gamepad *pad, int centring, int shake, bool mo
 		forces->slip_frames--;
 	if (forces->slip_frames > 0)
 		centring = centring * SLIP_SPRING / 100;    /* (the tyres let go: the wheel lighter) */
-	/* (the shake felt: the motor's, else the slide's) */
-	felt = motor && shake > 0 ? shake : (forces->slip_frames > 0 ? slip : 0);
-	if (centring == 0 && shake == 0 && slip == 0)
+	/* (the shake felt: the motor's, else the slide's; none at all with VIBRATION off) */
+	felt = shake <= 0 ? 0 : (motor ? shake : (forces->slip_frames > 0 ? slip : 0));
+	if (centring == 0 && shake == 0)
 	{
 		/* (nothing wanted: the device as its driver has it) */
 		if (forces->looked)
@@ -402,8 +403,8 @@ void forces_device(int shake, bool motor, int slip, bool sliding)
 		vibrator.slip_frames = SLIP_HOLD;
 	else if (vibrator.slip_frames > 0)
 		vibrator.slip_frames--;
-	/* (the vibration felt: the motor's, else the slide's) */
-	felt = motor && shake > 0 ? shake : (vibrator.slip_frames > 0 ? slip : 0);
+	/* (the vibration felt: the motor's, else the slide's; none at all with VIBRATION off) */
+	felt = shake <= 0 ? 0 : (motor ? shake : (vibrator.slip_frames > 0 ? slip : 0));
 	if (felt <= 0)
 	{
 		stop_vibrator();

@@ -268,7 +268,7 @@ typedef struct
 	int wheel_rotation;    /* STEERING: a racing wheel's, one of console_wheel_rotations */
 	int steering_speed;    /* STEERING: the keys' and pads', STEERING_LEVELS or STEERING_SPEED_INSTANT */
 	int centring;          /* STEERING: a racing wheel's spring, percent (FORCE_STEP) */
-	int vibration;         /* STEERING: the wheel motor's shake or rumble, percent (FORCE_STEP) */
+	int vibration;         /* STEERING: the wheel motor's shake or rumble, percent (FORCE_STEP; 0: nothing vibrates) */
 	int tyre_slip;         /* STEERING: the shake or rumble while the tyres slide past their grip, percent (FORCE_STEP),
 	                          and a racing wheel's spring eased then (0: neither; issue 48) */
 	bool phone_vibration;  /* STEERING (Android's): the phone itself vibrates too, for its touch controls */
