@@ -4,7 +4,7 @@
  *                 what it tells the port
  *    Version:     0.1.11
  *    Created:     29-10-2026
- *    Modified:    24-12-2026
+ *    Modified:    29-12-2026
  *    Author:      Sebastian Toyos
  *
  *    license:BSD-3-Clause
@@ -662,6 +662,7 @@ void console_set_sides(void)
 	s32_video_set_wide_side(side);
 	screen_more_left = side;
 	screen_more_right = side;
+	console_route_map_places(side);
 }
 
 bool console_both_screens(void)

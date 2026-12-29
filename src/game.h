@@ -783,6 +783,7 @@ void route_map_update(void);
 void CONSOLE_ORIGINAL(route_map_update)(void);
 void route_map_car_update(void);
 void route_map_sign_update(void);
+void CONSOLE_ORIGINAL(route_map_sign_update)(void);
 void route_map_landmark_update(void);
 void CONSOLE_ORIGINAL(route_map_landmark_update)(void);
 void map_depth_from_y(void);

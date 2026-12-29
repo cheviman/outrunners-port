@@ -3,7 +3,7 @@
  *    Description: what the console build's files share among themselves
  *    Version:     0.1.3
  *    Created:     29-10-2026
- *    Modified:    24-12-2026
+ *    Modified:    29-12-2026
  *    Author:      Sebastian Toyos
  */
 #ifndef ORUNNERS_CONSOLE_INTERNAL_H
@@ -161,6 +161,11 @@ int console_route_select_goal(void);
 /* A tilemap's page select at 'pages_address' (a route map's registers' pages): its four pages, two halfwords, as
    route_map_update writes them (console.c) */
 void console_page_select(uint16_t *pages_address, uint32_t pages);
+
+/* The route map's world after a race with WIDE's 'side' columns more (routes.c), each frame: its east half's place,
+   back where the wider picture would reach past the world's right edge (20:9, 21:9) */
+#define ROUTE_MAP_WORLD_RIGHT  904     /* that edge, in the map's columns */
+void console_route_map_places(int side);
 
 /* DIFFICULTY and TIME, as OPTIONS leaves them, into the race records (console.c); and with them the rest of
    machine 1's settings, as network_check_result puts them in its first record for every machine's races */

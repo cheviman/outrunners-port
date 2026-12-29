@@ -771,7 +771,7 @@ void route_map_car_update(void)
    map (its x and y plus the offsets) and turns (animation_advance); 2 FINISH at the goal's place on the
    map (the map's x plus route_map_goal_xs by the goal, screen current_stage - 15; y 5C), drawn 4 frames
    of 8 (blink); both end when the map zooms out (screen route_map_signals bit 4). */
-void route_map_sign_update(void)
+void CONSOLE_ORIGINAL(route_map_sign_update)(void)
 {
 	uint32_t animation = 0, sign_kind = 0;
 

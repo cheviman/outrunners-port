@@ -1555,6 +1555,18 @@ merged here; this repository adds console/, the ports and their documents.
 - **VIBRATION off, and the controller still shook** (issue 98): TYRE SLIP's rumble had its own switch alone. VIBRATION off
   turns every vibration off now, a phone's too; a wheel's spring still eases in a slide, by TYRE SLIP. Checked with SDL
   itself and a virtual game controller that notes its rumbles: with VIBRATION on, all as before. Not tried: a controller.
+- **The route map after a race showed its other end at WIDE's sides** (issue 100, 2.0.8, a Raspberry Pi at 16:9; every
+  platform): the close-up map is 1024 columns, starting again past them, and route_map_update stops it where the
+  board's 320 are whole. With WIDE it now stops where the side is whole too, and the car goes on by itself, as at the
+  game's own edge (wide_route_map_update, routes.c); a checkpoint's sign set after that goes where the car is
+  (route_map_sign_update in console/replaced.txt; src/ has its two lines changed). Checked on the headless: ARCADE to a
+  goal, east as driven and other routes with the forks' branches written in memory, east and west, their top and bottom
+  goals, at 16:9 and 21:9 (16:10 and 20:9, some of them). Before and after, tests/console the same state, picture and
+  sound at 4:3 (arcade_niagara, arcade_bad_boy) and at 16:9 (eight of them) but for arcade_bad_boy's map at 16:9: its
+  picture in frames 21053 to 21247, the state till 23654. The arcade's executable the same in 20,000 frames.
+  The world map after it ended 24 columns short of 20:9's right side and 44 of 21:9's, going east, black there: its half
+  goes back as many, with what is drawn on it (console_route_map_places); REVERSE's goal page too, which
+  showed the strip as it opened. Windows, the Switch, Anbernic and the R36S built with no new warnings. Not tried: a device.
 
 ## To do
 

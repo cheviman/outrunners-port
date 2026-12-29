@@ -4,7 +4,7 @@
  *                 the 31 stages one after another from the pre-stage to the last goal
  *    Version:     0.2.0
  *    Created:     29-10-2026
- *    Modified:    19-12-2026
+ *    Modified:    29-12-2026
  *    Author:      Sebastian Toyos
  *
  *    license:BSD-3-Clause
@@ -1180,12 +1180,111 @@ void stage_indicator_draw(void)
 	draw_object(0u);
 }
 
+/* The close-up route map's edges with WIDE (issue 100): its tilemap is MAP_COLUMNS wide and starts again past
+   them, and the game stops it where the board's 320 columns are whole, so WIDE's sides showed the map's other end
+   beside the last stages. With WIDE the map stops where the side is whole too, and from there the car goes on by
+   itself as at the game's own edge (route_map_signals bit 5), the same way in all. The game's edges are for its
+   last leg, and nothing moves the map after them; the wider picture's can come in the leg before it, so once
+   the map has stopped it stays there: else, a fork's few columns back, the map and the car would both go. 4:3
+   keeps the game's edges. A checkpoint's sign (route_map_sign_update) is set at the middle of the screen, where the
+   car is till the map stops: past that, as far from it as the car went (map_car_ahead). */
+#define MAP_COLUMNS          1024      /* (two pages of 512) */
+#define MAP_SCREEN_COLUMNS   320
+#define MAP_EAST_EDGE        0x2A0     /* the game's: route_map_update's state 14 (its west one, 0x10, is MAP_MARGIN) */
+#define MAP_STAGE_STEP       7         /* a stage's leg moves the map that a frame */
+#define MAP_MARGIN           0x10      /* past the edge: the last step's 6 at most, and the next fork's 10 */
+#define MAP_STAGE_STATE      14u
+#define MAP_AT_ITS_EDGE      0x20u     /* route_map_signals: the car goes on */
+#define MAP_ZOOMS_OUT        0x10u     /* route_map_signals: the car, the landmarks and the signs end */
+
+static int map_car_ahead[2];    /* by screen: the columns the car went on with the map stopped short of the game's edge */
+
+static void wide_route_map_update(void)
+{
+	const int side = console_wide_side();
+	const struct object *const map = current_object;
+	const int west = side + MAP_MARGIN;
+	const int wide_east = MAP_COLUMNS - MAP_SCREEN_COLUMNS - side - MAP_MARGIN;
+	const int east = wide_east < MAP_EAST_EDGE ? wide_east : MAP_EAST_EDGE;
+	const bool at_edge = (screen->route_map_signals & MAP_AT_ITS_EDGE) != 0u;
+	uint16_t *scroll_x;
+	int before, moved;
+
+	if (map->state == 0u)
+		map_car_ahead[screen->index & 1u] = 0;
+	if (side == 0 || map->state == 0u)    /* (0: the map's registers not known yet) */
+	{
+		original_route_map_update();
+		return;
+	}
+	scroll_x = host_of(current_object)->route_map.scroll_x_address;
+	before = (int16_t)scroll_x[0];
+	original_route_map_update();
+	moved = (int16_t)scroll_x[0] - before;
+	if (map->state != MAP_STAGE_STATE || (moved != MAP_STAGE_STEP && moved != -MAP_STAGE_STEP))
+		return;
+	if (!at_edge && (moved > 0 ? before < east : before > west))
+		return;
+	scroll_x[0] = (uint16_t)before;
+	current_object->x = (uint16_t)(current_object->x + moved);
+	screen->route_map_signals |= MAP_AT_ITS_EDGE;
+	map_car_ahead[screen->index & 1u] += moved;
+}
+
+void route_map_sign_update(void)
+{
+	const int ahead = map_car_ahead[screen->index & 1u];
+	const uint32_t signals = screen->route_map_signals;
+	const uint8_t flags = current_object->flags;
+
+	if (ahead != 0 && current_object->state == 0u && current_object->route_map_sign.kind == 0u
+		&& (signals & MAP_ZOOMS_OUT) == 0u)
+	{
+		/* (set up and not drawn, as when the map zooms out, then its place) */
+		screen->route_map_signals = signals | MAP_ZOOMS_OUT;
+		original_route_map_sign_update();
+		screen->route_map_signals = signals;
+		current_object->flags = flags;
+		current_object->route_map_sign.x_offset = (int16_t)(current_object->route_map_sign.x_offset + ahead);
+	}
+	original_route_map_sign_update();
+}
+
+/* The world map's own edge (issue 100): the game shows its east half from column 208 (route_map_whole_scroll_xs), and
+   20:9's and 21:9's sides reach past the world's last column there, black. The half's place goes back as many
+   columns, and with it what is drawn on the map, the legs, the car, the signs and the WEST / EAST panel, which the
+   game places by route_map_direction_x_shifts: both tables are the console's then, the game's otherwise. */
+void console_route_map_places(int side)
+{
+	static const void *game_scroll_xs, *game_shifts;
+	static uint16_t scroll_xs[2], shifts[2];    /* by first branch: east, west */
+	int past;
+
+	if (route_map_whole_scroll_xs_data != scroll_xs)
+	{
+		game_scroll_xs = route_map_whole_scroll_xs_data;
+		game_shifts = route_map_direction_x_shifts_data;
+	}
+	if (game_scroll_xs == NULL || game_shifts == NULL)
+		return;
+	memcpy(scroll_xs, game_scroll_xs, sizeof(scroll_xs));
+	memcpy(shifts, game_shifts, sizeof(shifts));
+	past = scroll_xs[0] + MAP_SCREEN_COLUMNS + side - ROUTE_MAP_WORLD_RIGHT;
+	if (past > 0)
+	{
+		scroll_xs[0] = (uint16_t)(scroll_xs[0] - past);
+		shifts[0] = (uint16_t)(shifts[0] + past);
+	}
+	route_map_whole_scroll_xs_data = past > 0 ? scroll_xs : game_scroll_xs;
+	route_map_direction_x_shifts_data = past > 0 ? shifts : game_shifts;
+}
+
 /* After the race: no route map (it draws the forward route, by its forks) */
 void route_map_update(void)
 {
 	if (!route_here())
 	{
-		original_route_map_update();
+		wide_route_map_update();
 		return;
 	}
 	if (screen->game_step == 14u)
