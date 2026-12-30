@@ -114,6 +114,7 @@
 #endif
 
 #include "port_sdl.h"           /* SDL 3; or its names over a device's own SDL 2 (sdl2_layer.h) */
+#include "generic_joystick.h"   /* the joysticks SDL has no mapping for: game controllers too */
 #ifndef ORUNNERS_SDL2_LAYER
 #include <SDL3/SDL_main.h>      /* (the program's start as each platform has it: WinMain, Android's activity) */
 #include "gl_present.h"         /* (SMOOTH's and CRT's shader, on SDL 3's GL renderers) */
@@ -2299,6 +2300,19 @@ static void pointer_frame(void)
 #define pointer_frame()
 #endif
 
+/* A joystick's button that is not a player's: SET UP WHEEL is watching for it, or its device is the set up wheel's
+   pedals or shifter */
+static bool wheel_takes(const SDL_Event *event)
+{
+#ifdef WHEEL_SETUP
+	return event->type == SDL_EVENT_JOYSTICK_BUTTON_DOWN && (console_wheel_setup_step() >= 0
+		|| wheel_extras_is_part(SDL_GetJoystickGUIDForID(event->jbutton.which)));
+#else
+	(void)event;
+	return false;
+#endif
+}
+
 static void read_events(void)
 {
 	SDL_Event event;
@@ -2311,6 +2325,8 @@ static void read_events(void)
 	while (SDL_PollEvent(&event))
 	{
 		pointer_event(&event);
+		if (!wheel_takes(&event))
+			generic_joystick_event(&event);
 #ifdef ORUNNERS_TOUCH
 		touch_event(&event);
 #endif

@@ -83,6 +83,9 @@ What a tool makes has the game's data in it: it is yours alone, never share it.
   brakes, the shoulders shift. OPTIONS > CONTROLS changes them: the key or button pressed there takes the
   control's place. A stick's way can be one too (the right stick's up and down as the pedals, pressed as far
   as the stick goes); in `controls.ini`, by hand, a control can have 2 keys and 3 buttons.
+- **Generic USB joystick** (the "Generic USB Joystick" of many arcade sticks): it joins in at its first button. Buttons
+  1 to 4 are A, B, X and Y, 5 and 6 the shoulders (the shifts), 7 the brake, 8 the gas, 9 Back, 10 Start; OPTIONS >
+  CONTROLS changes them. A wheel is not one of these: SET UP WHEEL, below.
 - **CRT SOFT** (OPTIONS > VIDEO, beside CRT): a lighter CRT; in `outrunners.ini`, by hand, its
   `crt_soft_scanlines`, `crt_soft_mask` and `crt_soft_vignette`, each 0 to 100 (25, 92 and 10 at first).
 - **CRT ARCADE** (beside them): a tube worked out in light: a beam that widens where the picture is bright, a mask that
