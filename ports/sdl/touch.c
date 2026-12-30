@@ -4,7 +4,7 @@
  *                 drawn over the picture, and the controls and actions the fingers on them hold
  *    Version:     0.1.1
  *    Created:     30-10-2026
- *    Modified:    22-12-2026
+ *    Modified:    30-12-2026
  *    Author:      Sebastian Toyos
  *
  *    license:BSD-3-Clause
@@ -215,7 +215,7 @@ void touch_open(SDL_Renderer *renderer, const char *base)
 #endif
 }
 
-void touch_layout(int width, int height, SDL_Rect *picture)
+void touch_layout(int width, int height, bool television, SDL_Rect *picture)
 {
 	pad *const it = &pads[0];
 
@@ -224,7 +224,7 @@ void touch_layout(int width, int height, SDL_Rect *picture)
 	pad_count = 1;
 	it->canvas = (SDL_Rect){ 0, 0, width, height };
 	it->turned = false;
-	it->under = height - picture->h >= height * ROOM_UNDER;
+	it->under = !television && height - picture->h >= height * ROOM_UNDER;
 	if (it->under)
 	{
 		picture->y = 0;    /* (the picture at the top, the controls in the room under it) */

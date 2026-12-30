@@ -5,7 +5,7 @@
  *                 the screen says and what the game keeps
  *    Version:     0.1.1
  *    Created:     23-12-2026
- *    Modified:    24-12-2026
+ *    Modified:    30-12-2026
  *    Author:      Sebastian Toyos
  *
  *    license:BSD-3-Clause
@@ -21,6 +21,7 @@
  *      drive 0|1                   the left seat's race driven: the gas and the wheel of controller 1
  *      quit                        the window closed
  *      background                  the system takes the game to the background, as SDL tells it on Android and iOS
+ *      size WIDTH HEIGHT           the window's, a device's screen (160 pixels to an inch: 640 high, a tablet's)
  *      picture FILE                the next frame shown, a .bmp
  *      run N                       N readings of the controls, and then the answer: a line of JSON (tell)
  *    The end of the input ends the game, as closing its window does. The frames do not wait for their time.
@@ -299,6 +300,15 @@ static bool command(char *line)
 			SDL_SetJoystickVirtualAxis(test.pads[0], SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, test.driving ? 32767 : -32768);
 			SDL_SetJoystickVirtualAxis(test.pads[0], SDL_GAMEPAD_AXIS_LEFTX, 0);
 		}
+	}
+	else if (sscanf(line, "size %d %d", &pad, &value) == 2)
+	{
+		int count = 0;
+		SDL_Window **windows = SDL_GetWindows(&count);
+
+		if (count > 0)
+			SDL_SetWindowSize(windows[0], pad, value);
+		SDL_free(windows);
 	}
 	else if (sscanf(line, "picture %299[^\r\n]", name) == 1)
 		snprintf(test.picture, sizeof(test.picture), "%s", name);

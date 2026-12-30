@@ -4,7 +4,7 @@
  *                 keeps the pace, around the same game and board the headless runs check
  *    Version:     0.1.17
  *    Created:     21-10-2026
- *    Modified:    24-12-2026
+ *    Modified:    30-12-2026
  *    Author:      Sebastian Toyos
  *
  *    license:BSD-3-Clause
@@ -405,11 +405,49 @@ static int ios_side_inset(int out_width)
 #ifdef ORUNNERS_TOUCH
 #define TABLET_SIDE_INCHES 4.0    /* a tablet's screen (an open Fold's too): its short side at least this long */
 
+#define TELEVISION_FRAMES 60      /* the system asked for the screen's kind once in so many frames */
+
 static bool tablet;               /* the screen is a tablet's: 2 PLAYERS there, the two screens facing each other */
+static bool television;           /* it is a TV or a monitor (issue 101): 2 PLAYERS there, side by side */
+
+#ifdef SDL_PLATFORM_ANDROID
+static bool android_other_display(void);
+#endif
+
+/* The game on a TV or a monitor and not on the device's own screen: an Android TV, or a phone's or a tablet's game on
+   a display plugged into it or sent to (Motorola's Smart Connect, Samsung's DeX). Its size and density alone are
+   a tablet's, but nobody sits across it */
+static bool on_television(void)
+{
+#ifdef ORUNNERS_PLAYER_TEST
+	return SDL_getenv("TEST_TELEVISION") != NULL;
+#elif defined(SDL_PLATFORM_ANDROID)
+	return SDL_IsTV() || android_other_display();
+#else
+	return false;
+#endif
+}
+
+/* ... asked at the first frame and then now and then: the game can be sent there while it runs */
+static void follow_television(void)
+{
+	static int frames;
+
+	if (frames-- > 0)
+		return;
+	frames = TELEVISION_FRAMES;
+	if (television != on_television())
+	{
+		television = !television;
+		fprintf(stderr, "screen: %s\n", television ? "a TV or a monitor" : "the device's own");
+	}
+}
 
 /* A tablet's screen, by its pixels and their density */
 static bool tablet_screen(int width, int height)
 {
+	if (television)
+		return false;
 #ifdef SDL_PLATFORM_IOS
 	(void)width;
 	(void)height;
@@ -427,11 +465,12 @@ static bool tablet_screen(int width, int height)
 }
 #endif
 
-/* 2 PLAYERS on a tablet: the screens facing each other, the second turned for the player across */
+/* 2 PLAYERS on a tablet: the screens facing each other, the second turned for the player across, unless VIDEO's
+   2 PLAYERS says another way */
 static bool screens_facing(void)
 {
 #ifdef ORUNNERS_TOUCH
-	return screens_shown() == 2 && tablet;
+	return screens_shown() == 2 && tablet && console_window_settings.two_screens == TWO_SCREENS_AUTO;
 #else
 	return false;
 #endif
@@ -441,7 +480,8 @@ static bool screens_facing(void)
 static bool screens_stacked(void)
 {
 #ifdef ORUNNERS_CONSOLE
-	return screens_shown() == 2 && (console_window_settings.vertical || screens_facing());
+	return screens_shown() == 2 && (console_window_settings.vertical || screens_facing()
+		|| console_window_settings.two_screens == TWO_SCREENS_VERTICAL);
 #else
 	return false;
 #endif
@@ -919,6 +959,9 @@ static void present(SDL_Rect source)
 		return;    /* (the app in the background: iOS refuses its GPU work there) */
 #endif
 	SDL_GetCurrentRenderOutputSize(renderer, &out_width, &out_height);
+#ifdef ORUNNERS_TOUCH
+	follow_television();
+#endif
 #if defined(WIDE_BY_SCREEN) && defined(SDL_PLATFORM_IOS)
 	/* (WIDE for the screen between the sides the notch or the Dynamic Island takes) */
 	follow_screen(out_width - 2 * ios_side_inset(out_width), out_height);
@@ -945,7 +988,7 @@ static void present(SDL_Rect source)
 #ifdef ORUNNERS_TOUCH
 	/* (each frame, the screen as it is: a Fold opened or closed mid-game changes them all at once) */
 	tablet = tablet_screen(out_width, out_height);
-	console_offer_two_players(tablet);
+	console_offer_two_players(tablet || television);
 	if (screens_facing())
 	{
 		touch_layout_facing(out_width, out_height, source.w, S32_VIDEO_HEIGHT, shown);
@@ -956,7 +999,7 @@ static void present(SDL_Rect source)
 	}
 	else
 	{
-		touch_layout(out_width, out_height, &shown[0]);    /* (a tall screen: the picture at the top, the controls under it) */
+		touch_layout(out_width, out_height, television, &shown[0]);    /* (a tall screen: the picture at the top, the controls under it) */
 		map_room_there = touch_map_room(&map_room);
 	}
 	console_side_map_wanted(map_room_there);    /* (and between them the route map, from the game's next frame) */
@@ -1837,6 +1880,11 @@ static int window_width, window_height;    /* the picture the window was last si
 
 static const char *const pixel_names[PIXELS_KINDS] = { "sharp", "smooth", "bilinear", "crt", "crt_soft", "crt_arcade" };
 
+#ifdef ORUNNERS_TOUCH
+/* (VIDEO's 2 PLAYERS there: not two_players, which files from before it have as "horizontal" on every tablet) */
+static const char *const two_screens_names[TWO_SCREENS_KINDS] = { "auto", "horizontal", "vertical" };
+#endif
+
 static bool settings_changed;    /* OPTIONS changed them: the file is the player's as it is until then */
 
 static size_t settings_contents(uint8_t *bytes, bool whole)
@@ -1863,6 +1911,11 @@ static size_t settings_contents(uint8_t *bytes, bool whole)
 		settings->dead_zone, settings->sensitivity, settings->wheel_rotation, settings->steering_speed,
 		settings->centring, settings->vibration, settings->tyre_slip, settings->phone_vibration, settings->both_radios,
 		settings->all_songs, settings->room_code);
+#ifdef ORUNNERS_TOUCH
+	if (length > 0 && length < KEPT_FILE_MOST)
+		length += snprintf((char *)bytes + length, KEPT_FILE_MOST - length, "two_screens=%s\n",
+			two_screens_names[settings->two_screens]);
+#endif
 	return length > 0 && length < KEPT_FILE_MOST ? (size_t)length : 0;
 }
 
@@ -1960,6 +2013,14 @@ static void load_window_settings(void)
 		}
 		else if (sscanf(line, "two_players=%31s", text) == 1)
 			settings->vertical = strcmp(text, "vertical") == 0;
+#ifdef ORUNNERS_TOUCH
+		else if (sscanf(line, "two_screens=%31s", text) == 1)
+		{
+			for (int kind = 0; kind < TWO_SCREENS_KINDS; kind++)
+				if (strcmp(text, two_screens_names[kind]) == 0)
+					settings->two_screens = kind;
+		}
+#endif
 		else if (strncmp(line, "name=", 5) == 0 && line[5] != '\n' && line[5] != '\r' && line[5] != '\0')
 		{
 			/* (NETWORK > NAME: the font's letters, as many as it takes) */
@@ -3836,6 +3897,33 @@ static bool java_failed(JNIEnv *env)
 		return false;
 	(*env)->ExceptionClear(env);
 	return true;
+}
+
+/* The activity on another display than the device's own (0): a TV or a monitor plugged in or sent to (issue 101).
+   WindowManager.getDefaultDisplay is the activity's own display, on every Android the game runs on */
+static bool android_other_display(void)
+{
+	JNIEnv *const env = (JNIEnv *)SDL_GetAndroidJNIEnv();
+	jobject activity, manager, display;
+	jint which = 0;
+
+	if (!env || (*env)->PushLocalFrame(env, 16) != 0)
+		return false;
+	activity = (jobject)SDL_GetAndroidActivity();
+	manager = activity ? (*env)->CallObjectMethod(env, activity, (*env)->GetMethodID(env,
+		(*env)->GetObjectClass(env, activity), "getWindowManager", "()Landroid/view/WindowManager;")) : NULL;
+	if (!java_failed(env) && manager)
+	{
+		display = (*env)->CallObjectMethod(env, manager, (*env)->GetMethodID(env,
+			(*env)->GetObjectClass(env, manager), "getDefaultDisplay", "()Landroid/view/Display;"));
+		if (!java_failed(env) && display)
+			which = (*env)->CallIntMethod(env, display, (*env)->GetMethodID(env,
+				(*env)->GetObjectClass(env, display), "getDisplayId", "()I"));
+		if (java_failed(env))
+			which = 0;
+	}
+	(*env)->PopLocalFrame(env, NULL);
+	return which != 0;
 }
 
 static void android_multicast_lock(bool wanted)

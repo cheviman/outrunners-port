@@ -1573,6 +1573,13 @@ merged here; this repository adds console/, the ports and their documents.
   device, wheel_devices.txt's "gas GUID b11"); a pedal with an axis and a button is its axis, as before. Checked with
   SDL's virtual joysticks, before and after: the MC2's shape and button pedals on their own device stuck at GAS
   before, set up and read now; analog, combined and separate pedals the same layouts as before. Not tried: the wheel.
+- **2 PLAYERS on a phone plugged into a TV had the players facing each other** (issue 101, a Motorola through Smart
+  Connect): a TV's size and density are a tablet's (tablet_screen), and Android's VIDEO had no 2 PLAYERS to change it. A
+  display that is not the device's own (Display.getDisplayId) or an Android TV (SDL_IsTV) is a TV now: 2 PLAYERS offered,
+  side by side, in the middle of the screen. VIDEO's 2 PLAYERS on Android and iOS: AUTO, HORIZONTAL or VERTICAL
+  (two_screens in outrunners.ini; two_players was "horizontal" there on every tablet). A tablet's or an open Fold's own
+  screen as before. Checked with Android's build in a window (check_player.py's two-screens, new, and its other checks),
+  and its pictures on the GPU; the APK built. Not tried: a phone on a TV, and so Android's own answer for its display.
 
 ## To do
 

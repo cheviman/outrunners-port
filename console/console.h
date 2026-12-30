@@ -3,7 +3,7 @@
  *    Description: what the console build tells the port
  *    Version:     0.1.10
  *    Created:     29-10-2026
- *    Modified:    24-12-2026
+ *    Modified:    30-12-2026
  *    Author:      Sebastian Toyos
  */
 #ifndef ORUNNERS_CONSOLE_H
@@ -215,6 +215,10 @@ enum
 	WIDE_KINDS
 };
 
+/* VIDEO's 2 PLAYERS where the screen may be a tablet's (Android, iOS): AUTO, facing each other on a tablet's own
+   screen and side by side on a TV or a monitor (issue 101) */
+enum { TWO_SCREENS_AUTO, TWO_SCREENS_HORIZONTAL, TWO_SCREENS_VERTICAL, TWO_SCREENS_KINDS };
+
 #define CONSOLE_NAME_LENGTH 8    /* the player's name, NETWORK > NAME: letters of the game's font */
 
 /* OPTIONS > STEERING: the sticks' dead zone (percent of their travel, in steps of DEAD_ZONE_STEP), and the
@@ -253,6 +257,7 @@ typedef struct
 	int wide;              /* WIDE_*: a wider picture */
 	bool vsync;            /* VIDEO's VSYNC: each frame shown at the screen's refresh (a computer's) */
 	bool vertical;         /* 2 PLAYERS: one screen over the other (false: side by side) */
+	int two_screens;       /* TWO_SCREENS_*: the same where the screen may be a tablet's (vertical is a computer's) */
 	int volume;            /* 0-10: 5 is the game's own */
 	int music_volume;      /* SOUND's MUSIC, EFFECTS and VOICE (issue 57): 0-10, 5 the game's own */
 	int effects_volume;

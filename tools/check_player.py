@@ -3,7 +3,7 @@ Name:        check_player.py
 Description: OutRunners (the console game) as a player has it around its races: everything changed from the menus, the game ended each way a player can end it, started again and everything compared
 Version:     0.1.1
 Created:     23-12-2026
-Modified:    24-12-2026
+Modified:    30-12-2026
 Author:      Sebastian Toyos
 
 Usage: python tools/check_player.py [--game ORUNNERS_ZIP] [--device NAME ...] [--only CHECK ...] [--jobs N]
@@ -27,6 +27,7 @@ import argparse
 import json
 import os
 import shutil
+import struct
 import subprocess
 import sys
 import threading
@@ -62,9 +63,9 @@ class Wrong(Exception):
 class Game:
     """A game running in 'folder', played through its standard input"""
 
-    def __init__(self, setup, folder, controllers=1, options=()):
+    def __init__(self, setup, folder, controllers=1, options=(), environment=()):
         self.folder = folder
-        environment = dict(os.environ, SDL_VIDEO_DRIVER="dummy", SDL_AUDIO_DRIVER="dummy")
+        environment = dict(os.environ, **dict(environment), SDL_VIDEO_DRIVER="dummy", SDL_AUDIO_DRIVER="dummy")
         environment.pop("RECOMPLAUNCHER_MODE", None)
         # (what it says goes to a file out of its folder, which may not be written)
         self.said = open(folder.parent / (folder.name + ".said.txt"), "ab")
@@ -573,6 +574,78 @@ def touch(setup):
     game.leave("window")
 
 
+def filled(path):
+    """The part of a picture that is not black: its left, top, right and bottom, in hundredths of the picture"""
+    data = path.read_bytes()
+    start, = struct.unpack_from("<I", data, 10)
+    width, height, _, bits = struct.unpack_from("<iiHH", data, 18)
+    pixel, stride = bits // 8, (width * bits // 8 + 3) & ~3
+    rows = [data[start + row * stride:start + row * stride + width * pixel] for row in range(abs(height))]
+    if height > 0:
+        rows.reverse()
+    lit = [[any(row[at:at + 3]) for at in range(0, len(row), pixel)] for row in rows]
+    down = [index for index, row in enumerate(lit) if sum(row) > width // 20]
+    across = [index for index in range(width) if sum(row[index] for row in lit) > len(lit) // 20]
+    return tuple(100 * value // size for value, size in ((across[0], width), (down[0], len(lit)), (across[-1] + 1, width),
+        (down[-1] + 1, len(lit))))
+
+
+# The screens of two_screens: the window's size (160 pixels to an inch) and whether the system says it is a TV
+SCREENS = {"phone": ((640, 360), False), "tablet": ((1280, 720), False), "tv": ((1280, 720), True),
+    "small-tv": ((960, 540), True)}
+
+
+def two_screens(setup, screen):
+    """2 PLAYERS by the screen (issue 101): none on a phone's, facing each other on a tablet's, side by side on a TV's of
+    the same size, and as VIDEO's 2 PLAYERS says"""
+    size, television = SCREENS[screen]
+    folder = setup.folder(f"two-screens-{screen}")
+
+    def video():
+        game = Game(setup, folder, controllers=2, environment={"TEST_TELEVISION": "1"} if television else {})
+        game.do(f"size {size[0]} {size[1]}")
+        game.menu()
+        offered = "2 PLAYERS" in game.texts()
+        game.open("OPTIONS", "OPTIONS")
+        game.open("VIDEO", "VIDEO")
+        if offered != (screen != "phone") or ("2 PLAYERS" in game.lines()) != offered:
+            raise Wrong(f"2 PLAYERS {'offered' if offered else 'not offered'}, VIDEO's lines: {list(game.lines())}")
+        return game
+
+    game = video()
+    if screen == "phone":
+        game.back("OPTIONS")
+        game.kill()
+        return
+    for presses, way in enumerate(("AUTO", "HORIZONTAL", "VERTICAL")):
+        if presses:
+            game = video()
+        game.choose("2 PLAYERS")
+        for _ in range(presses):
+            game.press("dpright")
+        if way not in game.lines()["2 PLAYERS"]:
+            raise Wrong(f"{game.lines()['2 PLAYERS']}, not {way}")
+        game.back("OPTIONS")
+        game.back("ARCADE")
+        game.open("2 PLAYERS")
+        to_race(game)
+        game.do(f"picture {way}.bmp")
+        game.run(4)
+        game.kill()
+        left, top, right, bottom = filled(folder / f"{way}.bmp")
+        if way == "HORIZONTAL" or (way == "AUTO" and television):
+            # (in the middle of a TV, at the top of a tablet, the touch controls under it)
+            right_way = right - left > 95 and bottom - top < 70 and (abs(top - (100 - bottom)) < 3 if television else top == 0)
+        elif way == "AUTO":
+            # (each on its half; the second, turned, is black here: SDL's software renderer does not draw it)
+            right_way = right - left < 60 and top == 50 and bottom > 95
+        else:
+            right_way = right - left < 60 and bottom - top > 95
+        if not right_way:
+            raise Wrong(f"{way}: the picture at {left}-{right} % across, {top}-{bottom} % down")
+        (folder / "outrunners.ini").unlink(missing_ok=True)
+
+
 def records(setup):
     """TIME ATTACK to its goal, driven: its record and its ghost on the disk without the game being left (the records
     before it at 9'59"99: the autopilot takes over the game's own 5'00"00)"""
@@ -746,6 +819,7 @@ def checks(device):
         listed.append(("keyboard", keyboard))
     if device == "android":
         listed += [("touch", touch), ("background", background)]
+        listed += [("two-screens-" + screen, lambda setup, screen=screen: two_screens(setup, screen)) for screen in SCREENS]
     listed.append(("old-files", old_files))
     if device in ("pc", "anbernic"):
         listed.append(("closed-folder", closed_folder))

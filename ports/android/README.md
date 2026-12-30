@@ -8,7 +8,10 @@ APK, as SegaSonic's port is. It is the same game as on a computer, with what a p
   chosen again when the screen changes its shape mid-game (a Fold opened or closed), as the touch controls'
   places are. OPTIONS > VIDEO has its PIXELS alone (SMOOTH, as it starts, SHARP, BILINEAR, CRT, CRT SOFT or
   CRT ARCADE), and
-  the title's menu 2 PLAYERS on a tablet's screen alone.
+  the title's menu 2 PLAYERS on a tablet's screen, or a TV's or a monitor's the game is on (an Android TV, a phone or
+  a tablet plugged into one). VIDEO has 2 PLAYERS too there: AUTO, the players facing each other on a tablet's own
+  screen and side by side on a TV; HORIZONTAL, side by side; or VERTICAL, one over the other. The touch controls are
+  both players' only while they face each other: the other ways, player 2 needs a game controller.
 - **Touch controls**, as few as the race needs, drawn over the picture (`ports/sdl/touch.c`): the wheel where
   your left thumb lands on the screen's left half (it turns as far as your thumb goes across, and moves the
   menus' cursor), **GAS** (the menus' accept) and **BRAKE** on the right, **START** at the top right (start,

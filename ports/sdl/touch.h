@@ -4,7 +4,7 @@
  *                 drawn over the picture, and the controls and actions the fingers on them hold
  *    Version:     0.1.0
  *    Created:     30-10-2026
- *    Modified:    30-10-2026
+ *    Modified:    30-12-2026
  *    Author:      Sebastian Toyos
  *
  *    license:BSD-3-Clause
@@ -38,8 +38,9 @@ int touch_wheel(int player);
 
 /* Where the controls go on a screen of 'width' x 'height' with the picture at 'picture': over it, on the whole
    screen; or with room enough under it (a screen taller than the picture), the picture at the top
-   ('picture' moved) and the controls in the room under it */
-void touch_layout(int width, int height, SDL_Rect *picture);
+   ('picture' moved) and the controls in the room under it, unless the screen is a TV's ('television': the picture
+   stays in the middle, nobody's fingers on it) */
+void touch_layout(int width, int height, bool television, SDL_Rect *picture);
 
 /* 2 PLAYERS on a tablet: the screens facing each other on a screen of 'width' x 'height', the first player's
    on its bottom half and the second's on the top one, turned half round for the player across, each with its

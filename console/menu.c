@@ -4,7 +4,7 @@
  *                 menu, DELUXE, NETWORK with its rooms, and OPTIONS with its pages
  *    Version:     0.1.11
  *    Created:     29-10-2026
- *    Modified:    24-12-2026
+ *    Modified:    30-12-2026
  *    Author:      Sebastian Toyos
  *
  *    license:BSD-3-Clause
@@ -114,7 +114,7 @@ enum { NETWORK_HOST, NETWORK_JOIN, NETWORK_CODE, NETWORK_NAME, NETWORK_PLAYERS, 
    CONTROLS but where its buttons may need putting right (ORUNNERS_CONTROLS_PAGE: a handheld's own, the Switch's
    controllers, issue 72, a phone's or a tablet's; the touch controls are fixed); nor 2 PLAYERS but where a second player has a controller of
    their own (ORUNNERS_TWO_PLAYERS: the Switch's, side by side) or the port offers it (console_offer_two_players:
-   a tablet's screen, the two facing each other); nor EXIT where the system leaves games (ORUNNERS_SYSTEM_EXIT:
+   a tablet's screen, the two facing each other, or a TV's); nor EXIT where the system leaves games (ORUNNERS_SYSTEM_EXIT:
    the Switch's HOME) */
 static int menu_lines[MENU_EXIT + 1];
 static int menu_line_count;
@@ -166,8 +166,13 @@ static void set_network_lines(void)
 	if (!two_players_offered)
 		console_network_set_players(1);
 }
-/* VIDEO's lines: a game device's, PIXELS (the window is its screen, WIDE by its shape) */
-#ifdef ORUNNERS_HANDHELD
+/* VIDEO's lines: a game device's, PIXELS (the window is its screen, WIDE by its shape); 2 PLAYERS too where the
+   screen may be a tablet's or a TV's (Android, iOS), while it is offered (video_line) */
+#if defined(ORUNNERS_HANDHELD) && defined(ORUNNERS_TOUCH)
+#define VIDEO_TWO_SCREENS
+enum { VIDEO_PIXELS, VIDEO_TWO_PLAYERS, VIDEO_BACK, VIDEO_ITEMS };
+static const char *const two_screens_kinds[TWO_SCREENS_KINDS] = { "AUTO", "HORIZONTAL", "VERTICAL" };
+#elif defined(ORUNNERS_HANDHELD)
 enum { VIDEO_PIXELS, VIDEO_BACK, VIDEO_ITEMS };
 #else
 enum { VIDEO_WINDOW, VIDEO_FULL_SCREEN, VIDEO_PIXELS, VIDEO_WIDE, VIDEO_VSYNC, VIDEO_TWO_PLAYERS, VIDEO_BACK,
@@ -340,7 +345,11 @@ static int lines_of(int page)
 		case PAGE_TIME: return TIME_STAGES + 1;
 		case PAGE_SOUND_TEST: return 2;
 		case PAGE_SOUND: return SOUND_ITEMS;
+#ifdef VIDEO_TWO_SCREENS
+		case PAGE_VIDEO: return two_players_offered ? VIDEO_ITEMS : VIDEO_ITEMS - 1;
+#else
 		case PAGE_VIDEO: return VIDEO_ITEMS;
+#endif
 		case PAGE_STEERING: return STEERING_ITEMS;
 		case PAGE_INPUT_TEST: return 1;  /* (BACK alone: the wheel turns past the arrows there) */
 		case PAGE_CONTROLS: return 0;    /* (its grid moves its own way: controls_move) */
@@ -584,6 +593,16 @@ static void sound_test_frame(uint32_t pressed)
 	darken_page();
 }
 
+/* The page's line 'choice': without 2 PLAYERS (a phone's own screen), BACK in its place */
+static int video_line(int choice)
+{
+#ifdef VIDEO_TWO_SCREENS
+	if (!two_players_offered && choice >= VIDEO_TWO_PLAYERS)
+		return VIDEO_BACK;
+#endif
+	return choice;
+}
+
 static void video_frame(uint32_t pressed)
 {
 	console_window *window = &console_window_settings;
@@ -592,7 +611,7 @@ static void video_frame(uint32_t pressed)
 	const bool accept = (pressed & ACTION_BIT(ACTION_ACCEPT)) != 0;
 
 	if (by || accept)
-		switch (menu.choice)
+		switch (video_line(menu.choice))
 		{
 #ifndef ORUNNERS_HANDHELD
 			case VIDEO_WINDOW:
@@ -629,6 +648,12 @@ static void video_frame(uint32_t pressed)
 				window->changed = true;
 				break;
 #endif
+#ifdef VIDEO_TWO_SCREENS
+			case VIDEO_TWO_PLAYERS:
+				window->two_screens = step(window->two_screens, by ? by : 1, 0, TWO_SCREENS_KINDS - 1);
+				window->changed = true;
+				break;
+#endif
 			case VIDEO_BACK:
 				if (accept)
 				{
@@ -651,7 +676,16 @@ static void video_frame(uint32_t pressed)
 	line(VIDEO_VSYNC, "VSYNC", window->vsync ? "< ON >" : "< OFF >");
 	line(VIDEO_TWO_PLAYERS, "2 PLAYERS", window->vertical ? "< VERTICAL >" : "< HORIZONTAL >");
 #endif
+#ifdef VIDEO_TWO_SCREENS
+	if (two_players_offered)
+	{
+		snprintf(value, sizeof(value), "< %s >", two_screens_kinds[window->two_screens]);
+		line(VIDEO_TWO_PLAYERS, "2 PLAYERS", value);
+	}
+	line(two_players_offered ? VIDEO_BACK : VIDEO_TWO_PLAYERS, "BACK", NULL);
+#else
 	line(VIDEO_BACK, "BACK", NULL);
+#endif
 	darken_page();
 }
 
