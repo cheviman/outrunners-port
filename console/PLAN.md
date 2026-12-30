@@ -1567,6 +1567,12 @@ merged here; this repository adds console/, the ports and their documents.
   The world map after it ended 24 columns short of 20:9's right side and 44 of 21:9's, going east, black there: its half
   goes back as many, with what is drawn on it (console_route_map_places); REVERSE's goal page too, which
   showed the strip as it opened. Windows, the Switch, Anbernic and the R36S built with no new warnings. Not tried: a device.
+- **SET UP WHEEL takes a pedal that is a button** (issue 99: a Mad Catz MC2 on Windows through XBCD's driver, the gas button
+  12 and the brake button 11, no axis moving): the GAS and BRAKE steps watched axes alone, so GAS was never taken. A
+  button pressed and let go with no axis moved is the pedal now, all of it down (SDL's "righttrigger:b11"; on another
+  device, wheel_devices.txt's "gas GUID b11"); a pedal with an axis and a button is its axis, as before. Checked with
+  SDL's virtual joysticks, before and after: the MC2's shape and button pedals on their own device stuck at GAS
+  before, set up and read now; analog, combined and separate pedals the same layouts as before. Not tried: the wheel.
 
 ## To do
 

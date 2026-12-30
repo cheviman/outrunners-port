@@ -2,9 +2,9 @@
  *    Name:        wheel_setup.c
  *    Description: OPTIONS > STEERING's SET UP WHEEL: a racing wheel's axes and buttons, as the player shows
  *                 them, made a game controller layout for SDL, kept in gamecontrollerdb.txt
- *    Version:     0.2.1
+ *    Version:     0.3.0
  *    Created:     05-11-2026
- *    Modified:    13-11-2026
+ *    Modified:    30-12-2026
  *    Author:      Sebastian Toyos
  *
  *    license:BSD-3-Clause
@@ -19,7 +19,8 @@
  *    - a pedal: of every device's axes but the wheel's, the one pressed furthest and let go again. Where it
  *      rests says how it goes: at an end, the whole axis is the trigger's travel (inverted where it rests at
  *      its positive end); near its middle, it is the wheel's combined pedals, the gas one half and the brake
- *      the other.
+ *      the other. Or a button, where no axis moves with it (issue 99: a Mad Catz MC2 through XBCD's driver on
+ *      Windows, its gas button 12 and its brake button 11): pressed, the pedal is down as far as it goes.
  *    - shift up, shift down and start: the first button pressed of any device, of those not taken: the game
  *      controller's right and left shoulders and START, CONTROLS' own for them. Or an axis no step took,
  *      pulled and let go as a pedal is (a handbrake, a lever): the button held past the middle of its travel.
@@ -47,6 +48,7 @@
 #define TURNED           8192     /* the wheel turned: that far from where it was (of the axis' 65535) */
 #define CENTRED          16384    /* an axis resting within this of its middle: a wheel's (a pedal's rests at an end) */
 #define PRESSED          16384    /* a pedal pressed: that far from where it rests */
+#define PEDAL_MOVED      4096     /* a pedal's axis moved: a button let go then is not the pedal */
 #define PEDALS_MIDDLE    8192     /* a pedal resting within this of its middle: the combined pedals' axis */
 #define MAPPING_SIZE     1024
 
@@ -60,11 +62,13 @@ static struct
 	int device;                     /* the device set up (the wheel turned): its slot of devices, or -1 */
 	Sint16 rest[DEVICES][AXES];     /* each axis where the step found it */
 	int pressed[DEVICES][AXES];     /* a pedal's step: the furthest each axis went from there, signed */
-	Uint8 held[DEVICES][BUTTONS];   /* a button's step: the buttons held the frame before */
+	Uint8 held[DEVICES][BUTTONS];   /* the buttons held the frame before */
+	bool pushed[DEVICES][BUTTONS];  /* a pedal's step: the buttons pressed since it started, not let go yet */
 	int wheel_axis;
 	bool wheel_inverted;
 	int pedal_device[2];            /* the gas' and the brake's devices (slots of devices) */
-	int pedal_axis[2];              /* the gas', the brake's */
+	int pedal_axis[2];              /* the gas', the brake's: an axis, or a button (pedal_button) */
+	bool pedal_button[2];           /* a button: down, the pedal as far as it goes */
 	int pedal_half[2];              /* 0: the whole axis; 1 or -1: its half that way (the combined pedals) */
 	bool pedal_inverted[2];
 	int button_device[3];           /* shift up's, shift down's, start's devices */
@@ -152,6 +156,7 @@ static void start_step(int step)
 			setup.rest[slot][axis] = SDL_GetJoystickAxis(devices[slot], axis);
 	memset(setup.pressed, 0, sizeof(setup.pressed));
 	memset(setup.held, 0, sizeof(setup.held));
+	memset(setup.pushed, 0, sizeof(setup.pushed));
 	for (int slot = 0; slot < DEVICES; slot++)
 		for (int button = 0; devices[slot] && button < buttons_of(devices[slot]); button++)
 			setup.held[slot][button] = SDL_GetJoystickButton(devices[slot], button);
@@ -183,17 +188,68 @@ static bool take_wheel(void)
 	return true;
 }
 
+/* (a button the pedals before 'pedal' took) */
+static bool is_pedal_button(int slot, int button, int pedal)
+{
+	for (int other = 0; other < pedal; other++)
+		if (setup.pedal_button[other] && setup.pedal_device[other] == slot && setup.pedal_axis[other] == button)
+			return true;
+	return false;
+}
+
+/* A button pressed: the axes moved a little before it and back where they rest are not its pedal's */
+static void forget_small_moves(void)
+{
+	for (int slot = 0; slot < DEVICES; slot++)
+		for (int axis = 0; devices[slot] && axis < axes_of(devices[slot]); axis++)
+			if (abs(setup.pressed[slot][axis]) < PRESSED
+				&& abs(SDL_GetJoystickAxis(devices[slot], axis) - setup.rest[slot][axis]) < PEDAL_MOVED)
+				setup.pressed[slot][axis] = 0;
+}
+
+/* A pedal's button: one pressed since the step started and let go now, of those no pedal took */
+static bool button_let_go(int pedal, int *let_go_slot, int *let_go_button)
+{
+	bool any = false;
+
+	for (int slot = 0; slot < DEVICES; slot++)
+		for (int button = 0; devices[slot] && button < buttons_of(devices[slot]); button++)
+		{
+			const Uint8 down = SDL_GetJoystickButton(devices[slot], button);
+
+			if (down && !setup.held[slot][button])
+			{
+				setup.pushed[slot][button] = true;
+				forget_small_moves();
+			}
+			else if (!down && setup.pushed[slot][button])
+			{
+				setup.pushed[slot][button] = false;
+				if (!any && !is_pedal_button(slot, button, pedal))
+				{
+					*let_go_slot = slot;
+					*let_go_button = button;
+					any = true;
+				}
+			}
+			setup.held[slot][button] = down;
+		}
+	return any;
+}
+
 /* GAS, BRAKE ('pedal' 0, 1): of every device's axes but the wheel's (and the gas', but its other half where it
    is the combined pedals'), the one pressed furthest, once it is let go: the wheel's device's own, or pedals
-   of their own */
+   of their own. Or a button, let go with no axis moved: a pedal with an axis and a button is its axis */
 static bool take_pedal(int pedal)
 {
-	int best_slot = -1, best = -1, value, rest;
+	int best_slot = -1, best = -1, button_slot = 0, button = 0, most, value, rest;
+	const bool let_go = button_let_go(pedal, &button_slot, &button);
 
 	for (int slot = 0; slot < DEVICES; slot++)
 		for (int axis = 0; devices[slot] && axis < axes_of(devices[slot]); axis++)
 		{
-			const bool gas_axis = pedal == 1 && slot == setup.pedal_device[0] && axis == setup.pedal_axis[0];
+			const bool gas_axis = pedal == 1 && !setup.pedal_button[0] && slot == setup.pedal_device[0]
+				&& axis == setup.pedal_axis[0];
 			int moved;
 
 			if ((slot == setup.device && axis == setup.wheel_axis) || (gas_axis && setup.pedal_half[0] == 0))
@@ -209,14 +265,25 @@ static bool take_pedal(int pedal)
 				best = axis;
 			}
 		}
-	if (best < 0 || abs(setup.pressed[best_slot][best]) < PRESSED)
-		return false;
+	most = best < 0 ? 0 : abs(setup.pressed[best_slot][best]);
+	if (most < PRESSED)
+	{
+		if (!let_go || most >= PEDAL_MOVED)
+			return false;    /* (none, or a pedal with an axis too, not pressed enough: again) */
+		setup.pedal_device[pedal] = button_slot;
+		setup.pedal_axis[pedal] = button;
+		setup.pedal_button[pedal] = true;
+		setup.pedal_half[pedal] = 0;
+		setup.pedal_inverted[pedal] = false;
+		return true;
+	}
 	rest = setup.rest[best_slot][best];
 	value = SDL_GetJoystickAxis(devices[best_slot], best);
 	if (abs(value - rest) > abs(setup.pressed[best_slot][best]) / 4)
 		return false;    /* (still pressed) */
 	setup.pedal_device[pedal] = best_slot;
 	setup.pedal_axis[pedal] = best;
+	setup.pedal_button[pedal] = false;
 	setup.pedal_half[pedal] = abs(rest) < PEDALS_MIDDLE ? (setup.pressed[best_slot][best] > 0 ? 1 : -1) : 0;
 	setup.pedal_inverted[pedal] = setup.pedal_half[pedal] == 0 && rest > 0;
 	return true;
@@ -228,7 +295,7 @@ static bool axis_taken(int slot, int axis, int which)
 	if (slot == setup.device && axis == setup.wheel_axis)
 		return true;
 	for (int pedal = 0; pedal < 2; pedal++)
-		if (setup.pedal_device[pedal] == slot && setup.pedal_axis[pedal] == axis)
+		if (!setup.pedal_button[pedal] && setup.pedal_device[pedal] == slot && setup.pedal_axis[pedal] == axis)
 			return true;
 	for (int other = 0; other < which; other++)
 		if (setup.button_axis[other] && setup.button_device[other] == slot && setup.buttons[other] == axis)
@@ -284,7 +351,7 @@ static bool take_button(int which)
 		{
 			const Uint8 down = SDL_GetJoystickButton(devices[slot], button);
 			const bool fresh = down && !setup.held[slot][button];
-			bool taken = false;
+			bool taken = is_pedal_button(slot, button, 2);
 
 			setup.held[slot][button] = down;
 			for (int other = 0; other < which; other++)
@@ -304,6 +371,8 @@ static bool take_button(int which)
 /* (a button the steps took on the wheel's device) */
 static bool chosen(int button)
 {
+	if (is_pedal_button(setup.device, button, 2))
+		return true;
 	for (int which = 0; which < 3; which++)
 		if (!setup.button_axis[which] && setup.button_device[which] == setup.device && setup.buttons[which] == button)
 			return true;
@@ -326,7 +395,9 @@ static void append_pedal(char *mapping, SDL_GamepadAxis trigger, int pedal)
 
 	if (setup.pedal_device[pedal] != setup.device)
 		return;    /* (on its own device: wheel_extras') */
-	if (setup.pedal_half[pedal] != 0)
+	if (setup.pedal_button[pedal])
+		append(mapping, "%s:b%d,", name, setup.pedal_axis[pedal]);
+	else if (setup.pedal_half[pedal] != 0)
 		append(mapping, "%s:%ca%d,", name, setup.pedal_half[pedal] > 0 ? '+' : '-', setup.pedal_axis[pedal]);
 	else
 		append(mapping, "%s:a%d%s,", name, setup.pedal_axis[pedal], setup.pedal_inverted[pedal] ? "~" : "");
@@ -451,6 +522,7 @@ static void make_extras(wheel_extra extras[WHEEL_EXTRAS])
 			extras[WHEEL_EXTRA_GAS + pedal].used = true;
 			extras[WHEEL_EXTRA_GAS + pedal].device = SDL_GetJoystickGUID(devices[setup.pedal_device[pedal]]);
 			extras[WHEEL_EXTRA_GAS + pedal].index = setup.pedal_axis[pedal];
+			extras[WHEEL_EXTRA_GAS + pedal].button = setup.pedal_button[pedal];
 			extras[WHEEL_EXTRA_GAS + pedal].half = setup.pedal_half[pedal];
 			extras[WHEEL_EXTRA_GAS + pedal].inverted = setup.pedal_inverted[pedal];
 		}

@@ -2,9 +2,9 @@
  *    Name:        wheel_extras.c
  *    Description: OPTIONS > STEERING's SET UP WHEEL on more than one device: a racing wheel's pedals and buttons
  *                 on devices of their own (pedals, a shifter), read beside the wheel's game controller
- *    Version:     0.1.1
+ *    Version:     0.2.0
  *    Created:     13-11-2026
- *    Modified:    13-11-2026
+ *    Modified:    30-12-2026
  *    Author:      Sebastian Toyos
  *
  *    license:BSD-3-Clause
@@ -17,7 +17,7 @@
  *
  *    The file: "wheel GUID", then "gas GUID axis half inverted", "brake ...", "shift_up GUID button",
  *    "shift_down ...", "start ..." for those on another device; a button on an axis (a handbrake),
- *    "start GUID aaxis half inverted".
+ *    "start GUID aaxis half inverted"; a pedal that is a button (issue 99), "gas GUID bbutton".
  */
 #include "wheel_extras.h"
 
@@ -88,7 +88,8 @@ void wheel_extras_open(const char *path)
 		int half = 0, inverted = 0;
 		const int fields = sscanf(line, "%15s %63s %15s %d %d", name, guid, control, &half, &inverted);
 		const bool axis = fields >= 3 && control[0] == 'a';
-		const int index = fields >= 3 ? atoi(control + (axis ? 1 : 0)) : 0;
+		const bool button = fields >= 3 && control[0] == 'b';
+		const int index = fields >= 3 ? atoi(control + (axis || button ? 1 : 0)) : 0;
 
 		if (fields < 2 || name[0] == '#')
 			continue;
@@ -105,6 +106,7 @@ void wheel_extras_open(const char *path)
 				kept.extras[which].device = SDL_StringToGUID(guid);
 				kept.extras[which].index = index;
 				kept.extras[which].axis = axis && which > WHEEL_EXTRA_BRAKE;
+				kept.extras[which].button = button && which <= WHEEL_EXTRA_BRAKE;
 				kept.extras[which].half = half;
 				kept.extras[which].inverted = inverted != 0;
 			}
@@ -142,7 +144,9 @@ void wheel_extras_save(SDL_GUID wheel, const wheel_extra extras[WHEEL_EXTRAS])
 		if (!extras[which].used)
 			continue;
 		SDL_GUIDToString(extras[which].device, guid, sizeof(guid));
-		if (which <= WHEEL_EXTRA_BRAKE)
+		if (which <= WHEEL_EXTRA_BRAKE && extras[which].button)
+			fprintf(file, "%s %s b%d\n", names[which], guid, extras[which].index);
+		else if (which <= WHEEL_EXTRA_BRAKE)
 			fprintf(file, "%s %s %d %d %d\n", names[which], guid, extras[which].index, extras[which].half,
 				extras[which].inverted ? 1 : 0);
 		else if (extras[which].axis)
@@ -220,7 +224,11 @@ int wheel_extras_pedal(int which)
 {
 	SDL_Joystick *part = which <= WHEEL_EXTRA_BRAKE ? part_of(which) : NULL;
 
-	return part ? travel_of(part, &kept.extras[which]) : 0;
+	if (!part)
+		return 0;
+	if (kept.extras[which].button)
+		return SDL_GetJoystickButton(part, kept.extras[which].index) ? 32767 : 0;
+	return travel_of(part, &kept.extras[which]);
 }
 
 bool wheel_extras_button(int which)
